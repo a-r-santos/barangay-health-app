@@ -5,6 +5,158 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function HelpDeskScreen({ onGoBack }) {
   const insets = useSafeAreaInsets();
+  const scheduleCards = [
+    {
+      day: 'Monday to Friday',
+      service: 'General Consultation',
+      description: 'All standard checkups and health programs.',
+      attendedBy: 'Municipal Doctor & Nurses',
+      icon: 'stethoscope',
+      iconColor: '#1e3a8a',
+      bgColor: '#eff6ff',
+      border: 'border-blue-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Dental Care',
+      description: 'Routine dental consultations and oral health support.',
+      attendedBy: 'Dental Nurse / Dentist',
+      icon: 'tooth-outline',
+      iconColor: '#0f766e',
+      bgColor: '#f0fdfa',
+      border: 'border-teal-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Child Nutrition',
+      description: 'Growth monitoring and nutrition guidance for children.',
+      attendedBy: 'Nutrition Officer',
+      icon: 'food-apple-outline',
+      iconColor: '#f59e0b',
+      bgColor: '#fffbeb',
+      border: 'border-amber-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Adult Immunization',
+      description: 'Vaccination support and adult immunization services.',
+      attendedBy: 'Health Worker & Nurse',
+      icon: 'shield-check-outline',
+      iconColor: '#2563eb',
+      bgColor: '#eff6ff',
+      border: 'border-blue-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Postpartum',
+      description: 'Maternal recovery, follow-up, and postnatal support.',
+      attendedBy: 'Midwife / Nurse',
+      icon: 'mother-heart',
+      iconColor: '#db2777',
+      bgColor: '#fdf2f8',
+      border: 'border-pink-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Child Immunization',
+      description: 'Vaccination visits and immunization tracking for children.',
+      attendedBy: 'Barangay Health Workers',
+      icon: 'baby-face-outline',
+      iconColor: '#0284c7',
+      bgColor: '#f0f9ff',
+      border: 'border-sky-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Firecracker Injury',
+      description: 'Emergency wound care and injury assessment support.',
+      attendedBy: 'Emergency Medical Team',
+      icon: 'alert-circle-outline',
+      iconColor: '#dc2626',
+      bgColor: '#fef2f2',
+      border: 'border-red-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Covid',
+      description: 'Monitoring, screening, and health checks for Covid concerns.',
+      attendedBy: 'Health Screening Team',
+      icon: 'virus-outline',
+      iconColor: '#10b981',
+      bgColor: '#ecfdf5',
+      border: 'border-emerald-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Prenatal',
+      description: 'Prenatal checkups, vitamins, and maternal health guidance.',
+      attendedBy: 'Barangay Midwife',
+      icon: 'mother-heart',
+      iconColor: '#db2777',
+      bgColor: '#fdf2f8',
+      border: 'border-pink-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Child Care',
+      description: 'Routine pediatric consultations and wellness checkups.',
+      attendedBy: 'Barangay Health Workers',
+      icon: 'baby-face-outline',
+      iconColor: '#0284c7',
+      bgColor: '#f0f9ff',
+      border: 'border-sky-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Injury',
+      description: 'Emergency assessment and treatment for acute injuries.',
+      attendedBy: 'Emergency Care Team',
+      icon: 'medical-bag',
+      iconColor: '#f97316',
+      bgColor: '#fff7ed',
+      border: 'border-orange-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Family Planning',
+      description: 'Counseling, reproductive health, and family planning support.',
+      attendedBy: 'Family Planning Nurse',
+      icon: 'family-tree',
+      iconColor: '#7c3aed',
+      bgColor: '#f5f3ff',
+      border: 'border-violet-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Tuberculosis',
+      description: 'TB screening, referrals, and follow-up health support.',
+      attendedBy: 'TB Nurse / Clinic Team',
+      icon: 'lungs',
+      iconColor: '#0891b2',
+      bgColor: '#ecfeff',
+      border: 'border-cyan-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Sick Children',
+      description: 'Consultations for pediatric illness and early care.',
+      attendedBy: 'Pediatric Nurse',
+      icon: 'heart-pulse',
+      iconColor: '#14b8a6',
+      bgColor: '#f0fdfa',
+      border: 'border-teal-50'
+    },
+    {
+      day: 'Monday to Friday',
+      service: 'Animal Bite',
+      description: 'Assessment and follow-up for animal bite incidents and rabies concerns.',
+      attendedBy: 'Clinic Nurse / Referral Team',
+      icon: 'paw-outline',
+      iconColor: '#a16207',
+      bgColor: '#fefce8',
+      border: 'border-yellow-50'
+    }
+  ];
 
   // Dynamically calculate status bar height for iOS & Android
   const statusBarHeight = Platform.OS === 'android' 
@@ -37,72 +189,20 @@ export default function HelpDeskScreen({ onGoBack }) {
           <Text className="text-blue-600 font-semibold mt-1 text-sm tracking-wide">Medical Schedule</Text>
         </View>
 
-        {/* Schedule Cards */}
         <View className="bg-white rounded-3xl shadow-sm border border-blue-100/50 overflow-hidden mb-8">
-          {/* Monday */}
-          <View className="flex-row items-start p-5 border-b border-blue-50">
-            <View className="bg-blue-50 p-2.5 rounded-xl mr-4 mt-0.5">
-              <MaterialCommunityIcons name="stethoscope" size={22} color="#1e3a8a" />
+          {scheduleCards.map((card, index) => (
+            <View key={`${card.service}-${index}`} className={`flex-row items-start p-5 ${index < scheduleCards.length - 1 ? `border-b ${card.border}` : ''}`}>
+              <View className="p-2.5 rounded-xl mr-4 mt-0.5" style={{ backgroundColor: card.bgColor }}>
+                <MaterialCommunityIcons name={card.icon} size={22} color={card.iconColor} />
+              </View>
+              <View className="flex-1">
+                <Text className="font-extrabold text-blue-950 text-base">{card.day}</Text>
+                <Text className="text-blue-800 font-semibold text-sm mt-0.5">{card.service}</Text>
+                <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">{card.description}</Text>
+                <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: {card.attendedBy}</Text>
+              </View>
             </View>
-            <View className="flex-1">
-              <Text className="font-extrabold text-blue-950 text-base">Monday (AM / PM)</Text>
-              <Text className="text-blue-800 font-semibold text-sm mt-0.5">General Medical Consultations</Text>
-              <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">All standard checkups and health programs.</Text>
-              <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: Municipal Doctor & Nurses</Text>
-            </View>
-          </View>
-
-          {/* Tuesday */}
-          <View className="flex-row items-start p-5 border-b border-blue-50">
-            <View className="bg-pink-50 p-2.5 rounded-xl mr-4 mt-0.5">
-              <MaterialCommunityIcons name="mother-heart" size={22} color="#db2777" />
-            </View>
-            <View className="flex-1">
-              <Text className="font-extrabold text-blue-950 text-base">Tuesday (AM / PM)</Text>
-              <Text className="text-blue-800 font-semibold text-sm mt-0.5">Prenatal & Maternal Clinic</Text>
-              <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">Prenatal consultations, vitamins distribution, and teen pregnancy checkups.</Text>
-              <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: Barangay Midwife</Text>
-            </View>
-          </View>
-
-          {/* Wednesday */}
-          <View className="flex-row items-start p-5 border-b border-blue-50">
-            <View className="bg-sky-50 p-2.5 rounded-xl mr-4 mt-0.5">
-              <MaterialCommunityIcons name="baby-face-outline" size={22} color="#0284c7" />
-            </View>
-            <View className="flex-1">
-              <Text className="font-extrabold text-blue-950 text-base">Wednesday (AM Only)</Text>
-              <Text className="text-blue-800 font-semibold text-sm mt-0.5">Child Care & Immunization</Text>
-              <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">Infant immunizations, baby weighing, and nutritional health checks.</Text>
-              <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: Barangay Health Workers (BHW)</Text>
-            </View>
-          </View>
-
-          {/* Thursday */}
-          <View className="flex-row items-start p-5 border-b border-blue-50">
-            <View className="bg-emerald-50 p-2.5 rounded-xl mr-4 mt-0.5">
-              <MaterialCommunityIcons name="clipboard-text-play-outline" size={22} color="#059669" />
-            </View>
-            <View className="flex-1">
-              <Text className="font-extrabold text-blue-950 text-base">Thursday (AM / PM)</Text>
-              <Text className="text-blue-800 font-semibold text-sm mt-0.5">Maternal & Lab Works</Text>
-              <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">General consults, prenatal checks, and basic laboratory services.</Text>
-              <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: Midwife & Lab Tech</Text>
-            </View>
-          </View>
-
-          {/* Friday */}
-          <View className="flex-row items-start p-5">
-            <View className="bg-indigo-50 p-2.5 rounded-xl mr-4 mt-0.5">
-              <MaterialCommunityIcons name="heart-pulse" size={22} color="#4f46e5" />
-            </View>
-            <View className="flex-1">
-              <Text className="font-extrabold text-blue-950 text-base">Friday (AM Only)</Text>
-              <Text className="text-blue-800 font-semibold text-sm mt-0.5">NCD Care & Senior Wellness</Text>
-              <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">Non-Communicable Diseases clinic (Hypertension/Diabetes monitoring).</Text>
-              <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: Nurse Coordinator</Text>
-            </View>
-          </View>
+          ))}
         </View>
       </ScrollView>
     </View>

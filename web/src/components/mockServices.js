@@ -1,43 +1,123 @@
 // mockServices.js
 export const INITIAL_SERVICES = [
-  { 
-    id: 'srv-1', 
-    title: 'General Medical Consultations', 
-    shift: '8:00 AM - 4:00 PM', 
-    allowedDays: [1, 2, 3, 4, 5], 
+  {
+    id: 'general',
+    title: 'General Consultation',
+    shift: 'General Consultation',
+    allowedDays: [1, 2, 3, 4, 5],
     dateSlots: {},
-    defaultCapacity: 25 
+    defaultCapacity: 25
   },
-  { 
-    id: 'srv-2', 
-    title: 'Prenatal & Maternal Clinic', 
-    shift: '9:00 AM - 12:00 PM', 
-    allowedDays: [5], 
+  {
+    id: 'dental-care',
+    title: 'Dental Care',
+    shift: 'Dental Service',
+    allowedDays: [1, 2, 3, 4, 5],
     dateSlots: {},
-    defaultCapacity: 15 
+    defaultCapacity: 20
   },
-  { 
-    id: 'srv-3', 
-    title: 'Child Care & Immunization', 
-    shift: '8:00 AM - 2:00 PM', 
-    allowedDays: [3], 
+  {
+    id: 'child-nutrition',
+    title: 'Child Nutrition',
+    shift: 'Nutrition Service',
+    allowedDays: [1, 2, 3, 4, 5],
     dateSlots: {},
-    defaultCapacity: 30 
+    defaultCapacity: 20
   },
-  { 
-    id: 'srv-4', 
-    title: 'Maternal & Lab Works', 
-    shift: '8:00 AM - 4:00 PM', 
-    allowedDays: [4], 
+  {
+    id: 'adult-immunization',
+    title: 'Adult Immunization',
+    shift: 'Immunization Service',
+    allowedDays: [1, 2, 3, 4, 5],
     dateSlots: {},
-    defaultCapacity: 10 
+    defaultCapacity: 20
   },
-  { 
-    id: 'srv-5', 
-    title: 'NCD Care & Senior Wellness', 
-    shift: '1:00 PM - 4:00 PM', 
-    allowedDays: [5], 
+  {
+    id: 'postpartum',
+    title: 'Postpartum',
+    shift: 'Maternal Care',
+    allowedDays: [1, 2, 3, 4, 5],
     dateSlots: {},
-    defaultCapacity: 20 
+    defaultCapacity: 20
   },
+  {
+    id: 'child-immunization',
+    title: 'Child Immunization',
+    shift: 'Immunization Service',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'firecracker-injury',
+    title: 'Firecracker Injury',
+    shift: 'Emergency Care',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 15
+  },
+  {
+    id: 'covid',
+    title: 'Covid',
+    shift: 'Health Screening',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'prenatal',
+    title: 'Prenatal',
+    shift: 'Maternal Service',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'child-care',
+    title: 'Child Care',
+    shift: 'Child Health Service',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'injury',
+    title: 'Injury',
+    shift: 'Emergency Care',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 15
+  },
+  {
+    id: 'family-planning',
+    title: 'Family Planning',
+    shift: 'Reproductive Health',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'tuberculosis',
+    title: 'Tuberculosis',
+    shift: 'Infection Control',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 15
+  },
+  {
+    id: 'sick-children',
+    title: 'Sick Children',
+    shift: 'Pediatric Care',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 20
+  },
+  {
+    id: 'animal-bite',
+    title: 'Animal Bite',
+    shift: 'Emergency Service',
+    allowedDays: [1, 2, 3, 4, 5],
+    dateSlots: {},
+    defaultCapacity: 15
+  }
 ];

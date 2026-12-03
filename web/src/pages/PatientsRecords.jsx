@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { INITIAL_SERVICES } from '../components/mockServices.js';
 import { 
   ArrowLeft, Edit, User, Calendar, Phone, ShieldAlert, Plus, ClipboardList, 
   Loader2, X, Mail, MapPin, Briefcase, CreditCard, Heart, FileText, Clock, AlertCircle,
@@ -274,6 +275,8 @@ export default function PatientRecords({
         return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
       case 'pending':
         return 'bg-amber-100 text-amber-800 border border-amber-200';
+      case 'rescheduled':
+        return 'bg-sky-100 text-sky-800 border border-sky-200';
       case 'rejected':
       case 'reject':
       case 'cancelled':
@@ -942,10 +945,9 @@ export default function PatientRecords({
                   onChange={(e) => setHistoryFormData(prev => ({ ...prev, appointmentType: e.target.value }))}
                   className="w-full border border-slate-200 px-3 py-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-medium text-slate-800"
                 >
-                  <option value="General Consultation">General Consultation</option>
-                  <option value="Prenatal Clinic">Prenatal Clinic</option>
-                  <option value="Pediatric Clinic">Pediatric Clinic</option>
-                  <option value="Senior NCD Program">Senior NCD Program</option>
+                  {INITIAL_SERVICES.map(service => (
+                    <option key={service.id} value={service.title}>{service.title}</option>
+                  ))}
                 </select>
               </div>
 

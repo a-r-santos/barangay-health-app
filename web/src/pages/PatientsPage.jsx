@@ -216,7 +216,7 @@ export default function PatientsPage({ appointments = [] }) {
 
       {/* NOTIFICATION TOAST */}
       {toast.show && (
-        <div className={`fixed top-8 right-8 z-50 flex items-center gap-5 px-6 py-5 rounded-3xl shadow-2xl border animate-in fade-in slide-in-from-top-6 duration-300 w-full max-w-lg backdrop-blur-lg ${toastStyle.wrapperClass}`}>
+        <div role={toast.type === 'error' ? 'alert' : 'status'} aria-live={toast.type === 'error' ? 'assertive' : 'polite'} className={`fixed top-8 right-8 z-50 flex items-center gap-5 px-6 py-5 rounded-3xl shadow-2xl border animate-in fade-in slide-in-from-top-6 duration-300 w-full max-w-lg backdrop-blur-lg ${toastStyle.wrapperClass}`}>
           {toastStyle.icon}
           <div className="flex-1">
             <h4 className="font-black text-xs uppercase tracking-widest opacity-85">{toastStyle.title}</h4>
@@ -346,16 +346,17 @@ export default function PatientsPage({ appointments = [] }) {
                   <span className="text-[10px] text-blue-600 font-bold tracking-wide uppercase">New Profile Document Entry</span>
                 </div>
               </div>
-              <button onClick={() => setIsModalOpen(false)} className="text-blue-900/60 hover:text-blue-955"><X size={20} /></button>
+              <button type="button" onClick={() => setIsModalOpen(false)} disabled={isSubmitting} className="text-blue-900/60 hover:text-blue-955 disabled:opacity-40"><X size={20} /></button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            <form onSubmit={handleSubmit} aria-busy={isSubmitting} className="p-6 space-y-5">
               <div>
                 <label className="block text-xs font-bold text-blue-900 uppercase tracking-widest pl-1 mb-2">Resident Full Name</label>
                 <input
                   type="text"
                   name="name"
                   required
+                  disabled={isSubmitting}
                   value={formData.name}
                   onChange={handleChange}
                   placeholder="e.g. Maria Clara"
@@ -372,6 +373,7 @@ export default function PatientsPage({ appointments = [] }) {
                     inputMode="numeric"
                     pattern="[0-9]*"
                     required
+                    disabled={isSubmitting}
                     value={formData.age}
                     onChange={handleChange}
                     placeholder="e.g. 28"
@@ -383,6 +385,7 @@ export default function PatientsPage({ appointments = [] }) {
                   <label className="block text-xs font-bold text-blue-900 uppercase tracking-widest pl-1 mb-2">Gender</label>
                   <select
                     name="gender"
+                    disabled={isSubmitting}
                     value={formData.gender}
                     onChange={handleChange}
                     className="w-full bg-blue-50/30 border border-blue-100 px-4 py-3 rounded-2xl text-sm focus:outline-none focus:border-blue-900 focus:bg-white font-semibold text-blue-955"
@@ -401,6 +404,7 @@ export default function PatientsPage({ appointments = [] }) {
                   name="contact"
                   inputMode="numeric"
                   pattern="[0-9]*"
+                  disabled={isSubmitting}
                   value={formData.contact}
                   onChange={handleChange}
                   placeholder="e.g. 09171234567"
@@ -412,6 +416,7 @@ export default function PatientsPage({ appointments = [] }) {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isSubmitting}
                   className="border border-blue-100 hover:bg-blue-50/50 text-blue-900 font-bold text-xs px-5 py-3 rounded-2xl transition cursor-pointer"
                 >
                   Cancel
@@ -419,9 +424,10 @@ export default function PatientsPage({ appointments = [] }) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
+                  aria-busy={isSubmitting}
                   className="bg-blue-900 hover:bg-blue-950 text-white font-bold text-xs px-5 py-3 rounded-2xl shadow-md transition flex items-center justify-center gap-1.5 min-w-[150px]"
                 >
-                  {isSubmitting ? <Loader2 size={15} className="animate-spin" /> : 'Confirm Registration'}
+                  {isSubmitting ? <><Loader2 size={15} className="animate-spin" /> Registering...</> : 'Confirm Registration'}
                 </button>
               </div>
             </form>

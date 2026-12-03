@@ -74,7 +74,7 @@ export default function Login({ onLoginSuccess }) {
       
       {/* --- LARGE SECURE NOTIFICATION BANNER --- */}
       {toast.show && (
-        <div className={`fixed top-8 right-8 z-50 flex items-center gap-5 px-6 py-5 rounded-3xl shadow-2xl border animate-in fade-in slide-in-from-top-6 duration-300 w-full max-w-lg backdrop-blur-lg ${toastStyle.wrapperClass}`}>
+        <div role={toast.type === 'error' ? 'alert' : 'status'} aria-live={toast.type === 'error' ? 'assertive' : 'polite'} className={`fixed top-8 right-8 z-50 flex items-center gap-5 px-6 py-5 rounded-3xl shadow-2xl border animate-in fade-in slide-in-from-top-6 duration-300 w-full max-w-lg backdrop-blur-lg ${toastStyle.wrapperClass}`}>
           {toastStyle.icon}
           <div className="flex-1">
             <h4 className="font-black text-xs uppercase tracking-widest opacity-85">
@@ -111,7 +111,7 @@ export default function Login({ onLoginSuccess }) {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
         <div className="bg-white py-8 px-6 shadow-xl border border-slate-200/60 rounded-3xl sm:px-10">
           
-          <form className="space-y-6" onSubmit={handleLogin}>
+          <form className="space-y-6" onSubmit={handleLogin} aria-busy={isLoggingIn}>
             <div>
               <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2 pl-1">
                 Username
@@ -160,7 +160,7 @@ export default function Login({ onLoginSuccess }) {
               >
                 {isLoggingIn ? (
                   <>
-                    <Loader2 size={18} className="animate-spin" /> Authenticating System...
+                    <Loader2 size={18} className="animate-spin" /> Signing in...
                   </>
                 ) : (
                   'Access Dashboard'

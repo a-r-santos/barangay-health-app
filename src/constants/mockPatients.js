@@ -8,8 +8,8 @@ export const MOCK_PATIENTS = {
       status: "Approved"
     },
     history: [
-      { id: 1, date: "June 15, 2026", service: "Dental Checkup", doctor: "Dr. Reyes" },
-      { id: 2, date: "May 10, 2026", service: "Flu Vaccination", doctor: "Nurse Sarah" }
+      { id: 1, date: "June 15, 2026", service: "Dental Care", doctor: "Dr. Reyes" },
+      { id: 2, date: "May 10, 2026", service: "Adult Immunization", doctor: "Nurse Sarah" }
     ]
   },
   "PT-102": {
@@ -17,7 +17,7 @@ export const MOCK_PATIENTS = {
     activeAppointment: {
       date: "July 22, 2026",
       time: "2:30 PM",
-      service: "Prenatal Checkup",
+      service: "Prenatal",
       status: "Pending"
     },
     history: [

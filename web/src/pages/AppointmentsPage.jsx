@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, CalendarDays, Calendar, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { Search, CalendarDays, Calendar, Clock, CheckCircle2, CalendarClock, Loader2, AlertCircle } from 'lucide-react';
 import { INITIAL_APPOINTMENTS } from '../components/mockPatients.js';
 
 export default function AppointmentsPage({ 
@@ -10,13 +10,20 @@ export default function AppointmentsPage({
 }) {
   // 1. Local page filter states
   const [selectedDate, setSelectedDate] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL', 'Pending', 'Approved', 'Rejected'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL', 'Pending', 'Approved', 'Rescheduled'
+  const [pendingAction, setPendingAction] = useState(null);
+  const [actionAlert, setActionAlert] = useState({ show: false, type: '', message: '' });
+
+  const showActionAlert = (type, message) => {
+    setActionAlert({ show: true, type, message });
+    setTimeout(() => setActionAlert({ show: false, type: '', message: '' }), 4500);
+  };
 
   // 2. Metrics calculated locally
   const totalBooked = appointments.length;
   const pendingCount = appointments.filter(a => a.status === 'Pending').length;
   const approvedCount = appointments.filter(a => a.status === 'Approved').length;
-  const rejectedCount = appointments.filter(a => a.status === 'Rejected').length;
+  const rescheduledCount = appointments.filter(a => a.status === 'Rescheduled').length;
 
   // 3. Daily Capacity Logic calculation (10 max limit per day)
   const capacityPerDay = appointments.reduce((acc, app) => {
@@ -48,19 +55,72 @@ export default function AppointmentsPage({
     return matchesSearch && matchesDate && matchesStatus;
   });
 
-  const handleApproveClick = (app) => {
-    const targetDate = app.date; 
-    const approvedForTargetDate = capacityPerDay[targetDate]?.totalApproved || 0;
+  const handleStatusAction = (app, nextStatus) => {
+    if (pendingAction) return;
 
-    if (approvedForTargetDate >= 10) {
-      alert(`⚠️ Daily Limit Reached: The slots for ${targetDate} are completely full (10/10).`);
-      return;
+    if (nextStatus === 'Approved') {
+      const approvedForTargetDate = capacityPerDay[app.date]?.totalApproved || 0;
+      if (approvedForTargetDate >= 10) {
+        showActionAlert('error', `Daily limit reached. Slots for ${app.date} are full (10/10), so this appointment could not be approved.`);
+        return;
+      }
     }
-    onStatusChange(app.id, 'Approved');
+
+    const actionLabel = nextStatus === 'Approved' ? 'approval' : 'rescheduling';
+    setPendingAction({ id: app.id, status: nextStatus });
+    showActionAlert('loading', `${nextStatus === 'Approved' ? 'Approving' : 'Rescheduling'} appointment for ${app.name}...`);
+
+    setTimeout(() => {
+      try {
+        onStatusChange(app.id, nextStatus);
+        setPendingAction(null);
+        showActionAlert('success', `Appointment ${nextStatus === 'Approved' ? 'approved' : 'marked as rescheduled'} successfully.`);
+      } catch {
+        setPendingAction(null);
+        showActionAlert('error', `Unable to complete appointment ${actionLabel}. Please try again.`);
+      }
+    }, 700);
   };
+
+  const getActionAlertStyle = () => {
+    if (actionAlert.type === 'success') {
+      return {
+        wrapper: 'border-2 border-emerald-400 text-emerald-950 bg-emerald-50 shadow-emerald-100',
+        icon: <CheckCircle2 className="shrink-0 text-emerald-600" size={32} />,
+        title: 'Success'
+      };
+    }
+    if (actionAlert.type === 'error') {
+      return {
+        wrapper: 'border-2 border-red-400 text-red-950 bg-red-50 shadow-red-100',
+        icon: <AlertCircle className="shrink-0 text-red-600" size={32} />,
+        title: 'Action Could Not Be Completed'
+      };
+    }
+    return {
+      wrapper: 'border-2 border-blue-400 text-blue-950 bg-blue-50 shadow-blue-100',
+      icon: <Loader2 className="shrink-0 animate-spin text-blue-600" size={32} />,
+      title: 'Processing Appointment'
+    };
+  };
+
+  const actionAlertStyle = getActionAlertStyle();
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {actionAlert.show && (
+        <div
+          role={actionAlert.type === 'error' ? 'alert' : 'status'}
+          aria-live={actionAlert.type === 'error' ? 'assertive' : 'polite'}
+          className={`fixed right-8 top-8 z-50 flex w-full max-w-lg items-center gap-5 rounded-3xl px-6 py-5 shadow-2xl animate-in fade-in slide-in-from-top-6 duration-300 ${actionAlertStyle.wrapper}`}
+        >
+          {actionAlertStyle.icon}
+          <div className="flex-1">
+            <h4 className="text-xs font-black uppercase tracking-widest opacity-85">{actionAlertStyle.title}</h4>
+            <p className="mt-1.5 text-sm font-bold leading-relaxed">{actionAlert.message}</p>
+          </div>
+        </div>
+      )}
       
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -113,19 +173,19 @@ export default function AppointmentsPage({
           </div>
         </button>
 
-        {/* Rejected History Card */}
+        {/* Rescheduled History Card */}
         <button 
-          onClick={() => setStatusFilter('Rejected')}
+          onClick={() => setStatusFilter('Rescheduled')}
           className={`p-5 rounded-2xl border text-left transition shadow-sm flex items-center justify-between cursor-pointer ${
-            statusFilter === 'Rejected' ? 'bg-red-50/50 border-red-400 ring-2 ring-red-100' : 'bg-white border-blue-100 hover:bg-red-50/20'
+            statusFilter === 'Rescheduled' ? 'bg-sky-50/50 border-sky-400 ring-2 ring-sky-100' : 'bg-white border-blue-100 hover:bg-sky-50/20'
           }`}
         >
           <div>
-            <p className="text-[10px] font-bold text-blue-900 uppercase tracking-wider opacity-80">Rejected History</p>
-            <h4 className="text-2xl font-black text-red-600 mt-1">{rejectedCount}</h4>
+            <p className="text-[10px] font-bold text-blue-900 uppercase tracking-wider opacity-80">Rescheduled History</p>
+            <h4 className="text-2xl font-black text-sky-700 mt-1">{rescheduledCount}</h4>
           </div>
-          <div className="bg-red-50 p-3 rounded-xl border border-red-100 text-red-600">
-            <XCircle size={20} />
+          <div className="bg-sky-50 p-3 rounded-xl border border-sky-100 text-sky-700">
+            <CalendarClock size={20} />
           </div>
         </button>
       </div>
@@ -228,8 +288,8 @@ export default function AppointmentsPage({
                         <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider ${
                           app.status === 'Approved' 
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                            : app.status === 'Rejected' 
-                              ? 'bg-red-100 text-red-800 border border-red-200'
+                            : app.status === 'Rescheduled' 
+                              ? 'bg-sky-100 text-sky-800 border border-sky-200'
                               : 'bg-amber-100 text-amber-800 border border-amber-200'
                         }`}>
                           {app.status === 'Approved' ? 'Confirmed' : app.status}
@@ -239,20 +299,28 @@ export default function AppointmentsPage({
                         {app.status === 'Pending' ? (
                           <>
                             <button 
-                              onClick={() => handleApproveClick(app)}
+                              onClick={() => handleStatusAction(app, 'Approved')}
+                              disabled={pendingAction !== null}
+                              aria-busy={pendingAction?.id === app.id && pendingAction.status === 'Approved'}
                               className={`font-extrabold text-xs px-3.5 py-1.5 rounded-lg transition shadow-sm ${
-                                isDayFull
+                                isDayFull || pendingAction !== null
                                   ? 'bg-blue-50 border border-blue-100 text-blue-900/40 cursor-not-allowed shadow-none'
                                   : 'bg-blue-900 hover:bg-blue-950 text-white cursor-pointer'
                               }`}
                             >
-                              Approve
+                              {pendingAction?.id === app.id && pendingAction.status === 'Approved'
+                                ? <span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Approving...</span>
+                                : 'Approve'}
                             </button>
                             <button 
-                              onClick={() => onStatusChange(app.id, 'Rejected')}
-                              className="bg-white border border-blue-100 hover:bg-red-50 hover:border-red-200 text-blue-900 hover:text-red-700 font-extrabold text-xs px-3.5 py-1.5 rounded-lg transition cursor-pointer"
+                              onClick={() => handleStatusAction(app, 'Rescheduled')}
+                              disabled={pendingAction !== null}
+                              aria-busy={pendingAction?.id === app.id && pendingAction.status === 'Rescheduled'}
+                              className="bg-white border border-blue-100 hover:bg-sky-50 hover:border-sky-200 text-blue-900 hover:text-sky-800 font-extrabold text-xs px-3.5 py-1.5 rounded-lg transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              Reject
+                              {pendingAction?.id === app.id && pendingAction.status === 'Rescheduled'
+                                ? <span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Rescheduling...</span>
+                                : 'Reschedule'}
                             </button>
                           </>
                         ) : (

@@ -17,7 +17,7 @@ export const INITIAL_PATIENTS = [
     avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=250",
     overview: {
       lastVisited: "July 10, 2025",
-      clinic: "Prenatal Clinic",
+      clinic: "Prenatal",
       dateLastVisited: "July 10, 2025",
       illnessCondition: "Prenatal Check-up"
     },
@@ -38,8 +38,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-100-1",
         patientId: "PT-100",
         name: "Maria Angelica D. Santos",
-        service: "Prenatal & Maternal Clinic",
-        clinic: "Prenatal Clinic",
+        service: "Prenatal",
+        clinic: "Prenatal",
         date: "2026-07-25",
         time: "08:30 AM",
         status: "Approved"
@@ -48,8 +48,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-100-2",
         patientId: "PT-100",
         name: "Maria Angelica D. Santos",
-        service: "Tetanus Toxoid Immunization",
-        clinic: "Immunization Clinic",
+        service: "Adult Immunization",
+        clinic: "Adult Immunization",
         date: "2026-08-10",
         time: "10:00 AM",
         status: "Approved"
@@ -58,8 +58,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-100-3",
         patientId: "PT-100",
         name: "Maria Angelica D. Santos",
-        service: "Routine Obstetric Ultrasound",
-        clinic: "Prenatal Clinic",
+        service: "Prenatal",
+        clinic: "Prenatal",
         date: "2026-08-28",
         time: "01:30 PM",
         status: "Pending"
@@ -68,8 +68,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-100-4",
         patientId: "PT-100",
         name: "Maria Angelica D. Santos",
-        service: "3rd Trimester Follow-up Checkup",
-        clinic: "Prenatal Clinic",
+        service: "Prenatal",
+        clinic: "Prenatal",
         date: "2026-09-15",
         time: "09:00 AM",
         status: "Pending"
@@ -79,7 +79,7 @@ export const INITIAL_PATIENTS = [
       {
         id: "REC-15100",
         date: "July 10, 2025",
-        appointmentType: "Prenatal Clinic",
+        appointmentType: "Prenatal",
         findings: "Prenatal Check-up",
         remarks: "Regular check-up"
       }
@@ -101,7 +101,7 @@ export const INITIAL_PATIENTS = [
     avatar: null,
     overview: {
       lastVisited: "June 15, 2026",
-      clinic: "NCD Clinic",
+      clinic: "General Consultation",
       dateLastVisited: "June 15, 2026",
       illnessCondition: "Hypertension Monitoring"
     },
@@ -122,8 +122,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-101-1",
         patientId: "PT-101",
         name: "Juan Dela Cruz",
-        service: "General Medical Consultation",
-        clinic: "NCD Clinic",
+        service: "General Consultation",
+        clinic: "General Consultation",
         date: "2026-07-17",
         time: "09:00 AM",
         status: "Pending"
@@ -133,7 +133,7 @@ export const INITIAL_PATIENTS = [
       {
         id: "REC-15101",
         date: "2026-03-12",
-        appointmentType: "Senior NCD Program",
+        appointmentType: "General Consultation",
         findings: "Blood pressure monitored at 130/80. Advised to maintain low-sodium diet and continue maintenance medication.",
         remarks: "BP monitored"
       }
@@ -155,7 +155,7 @@ export const INITIAL_PATIENTS = [
     avatar: null,
     overview: {
       lastVisited: "May 20, 2026",
-      clinic: "Prenatal Clinic",
+      clinic: "Prenatal",
       dateLastVisited: "May 20, 2026",
       illnessCondition: "Prenatal Check-up"
     },
@@ -176,8 +176,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-102-1",
         patientId: "PT-102",
         name: "Maria Clara",
-        service: "Prenatal & Maternal Clinic",
-        clinic: "Prenatal Clinic",
+        service: "Prenatal",
+        clinic: "Prenatal",
         date: "2026-07-17",
         time: "10:30 AM",
         status: "Approved"
@@ -187,7 +187,7 @@ export const INITIAL_PATIENTS = [
       {
         id: "REC-15103",
         date: "2026-05-20",
-        appointmentType: "Prenatal Program",
+        appointmentType: "Prenatal",
         findings: "Second trimester routine checkup. Fetal heart rate normal at 145 bpm. Prescribed prenatal iron supplements.",
         remarks: "Fetal heart rate normal"
       }
@@ -209,9 +209,9 @@ export const INITIAL_PATIENTS = [
     avatar: null,
     overview: {
       lastVisited: "July 10, 2026",
-      clinic: "Pediatric Clinic",
+      clinic: "Child Care",
       dateLastVisited: "July 10, 2026",
-      illnessCondition: "Child Care & Immunization"
+      illnessCondition: "Child Care"
     },
     demographics: {
       height: "125 cm",
@@ -230,8 +230,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-103-1",
         patientId: "PT-103",
         name: "Jose Rizal",
-        service: "Child Care & Immunization",
-        clinic: "Pediatric Clinic",
+        service: "Child Care",
+        clinic: "Child Care",
         date: "2026-07-18",
         time: "11:15 AM",
         status: "Pending"
@@ -241,7 +241,7 @@ export const INITIAL_PATIENTS = [
       {
         id: "REC-15104",
         date: "2026-07-10",
-        appointmentType: "Pediatric Immunization",
+        appointmentType: "Child Immunization",
         findings: "Administered booster shots according to standard childhood immunization schedule. No adverse immediate reaction.",
         remarks: "Booster shots completed"
       }
@@ -263,9 +263,9 @@ export const INITIAL_PATIENTS = [
     avatar: null,
     overview: {
       lastVisited: "June 28, 2026",
-      clinic: "Senior Wellness Program",
+      clinic: "General Consultation",
       dateLastVisited: "June 28, 2026",
-      illnessCondition: "NCD Care & Senior Wellness"
+      illnessCondition: "General Consultation"
     },
     demographics: {
       height: "155 cm",
@@ -284,8 +284,8 @@ export const INITIAL_PATIENTS = [
         id: "APT-104-1",
         patientId: "PT-104",
         name: "Ana Gomez",
-        service: "NCD Care & Senior Wellness",
-        clinic: "Senior Wellness Program",
+        service: "General Consultation",
+        clinic: "General Consultation",
         date: "2026-07-19",
         time: "02:00 PM",
         status: "Approved"
@@ -295,7 +295,7 @@ export const INITIAL_PATIENTS = [
       {
         id: "REC-15105",
         date: "2026-06-28",
-        appointmentType: "Senior NCD Program",
+        appointmentType: "General Consultation",
         findings: "Routine glucose screening and BP check. Overall stability noted.",
         remarks: "Routine checkup stable"
       }
