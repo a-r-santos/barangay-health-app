@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
-import { Text, View, TextInput, TouchableOpacity, ScrollView, StatusBar, Modal, Alert, Keyboard, Platform, ActivityIndicator } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Text, View, TextInput, TouchableOpacity, ScrollView, StatusBar, Modal, Alert, Keyboard, Platform, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { MOCK_PATIENTS } from '../constants/mockPatients';
-import { CLINIC_SERVICES } from '../constants/clinicServices';
+import { fetchClinicServices } from '../lib/services';
+import { supabase } from '../lib/supabase';
+import {
+  createPatientAppointment,
+  getServiceDateAvailability,
+  getServiceMonthAvailability,
+  lookupPatientStatus,
+} from '../lib/patientPortal';
+import { dateOfBirthToISO, formatDateOfBirthInput } from '../utils/dateOfBirth';
 
 export default function BookingScreen({ onGoBack }) {
   const insets = useSafeAreaInsets();
@@ -12,28 +19,113 @@ export default function BookingScreen({ onGoBack }) {
     : insets.top;
 
   const [selectedService, setSelectedService] = useState(null);
+  const [services, setServices] = useState([]);
+  const [servicesError, setServicesError] = useState('');
+  const [isLoadingServices, setIsLoadingServices] = useState(true);
   const [showCalendar, setShowCalendar] = useState(false);
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedTime, setSelectedTime] = useState(null);
   
-  const TODAY = new Date(2026, 6, 16); 
+  const TODAY = new Date();
+  TODAY.setHours(0, 0, 0, 0);
 
-  const [currentYear, setCurrentYear] = useState(2026);
-  const [currentMonth, setCurrentMonth] = useState(6); 
+  const [currentYear, setCurrentYear] = useState(TODAY.getFullYear());
+  const [currentMonth, setCurrentMonth] = useState(TODAY.getMonth());
   const [step, setStep] = useState('calendar'); 
   const [patientIdInput, setPatientIdInput] = useState('');
+  const [patientDateOfBirth, setPatientDateOfBirth] = useState('');
   const [showFastPicker, setShowFastPicker] = useState(false);
   const [showConfirmationDialog, setShowConfirmationDialog] = useState(false);
   const [showSuccessDialog, setShowSuccessDialog] = useState(false);
   const [confirmationSummary, setConfirmationSummary] = useState(null);
   const [isPreparingConfirmation, setIsPreparingConfirmation] = useState(false);
+  const [isSavingReservation, setIsSavingReservation] = useState(false);
+  const [isCheckingDate, setIsCheckingDate] = useState(false);
+  const [isLoadingMonthAvailability, setIsLoadingMonthAvailability] = useState(false);
+  const [monthAvailability, setMonthAvailability] = useState({});
+
+  const loadServices = useCallback(async () => {
+    setIsLoadingServices(true);
+    setServicesError('');
+    try {
+      setServices(await fetchClinicServices());
+    } catch (error) {
+      console.error('Unable to load clinic services from Supabase:', error);
+      setServicesError('Unable to load services. Check your connection and try again.');
+    } finally {
+      setIsLoadingServices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadServices();
+  }, [loadServices]);
+
+  useEffect(() => {
+    if (!selectedService || !showCalendar) return undefined;
+    let isMounted = true;
+    let isInitialLoad = true;
+    const refreshSchedulesAndAvailability = async () => {
+      try {
+        const loadedServices = await fetchClinicServices();
+        if (!isMounted) return;
+        setServices(loadedServices);
+        const updatedService = loadedServices.find(service => service.id === selectedService.id);
+        if (updatedService) setSelectedService(updatedService);
+        const availability = await getServiceMonthAvailability(selectedService.id, currentYear, currentMonth);
+        if (isMounted) setMonthAvailability(availability || {});
+      } catch (error) {
+        console.error('Unable to refresh clinic schedules and availability:', error);
+      }
+    };
+    const loadMonthAvailability = async () => {
+      if (isInitialLoad) setIsLoadingMonthAvailability(true);
+      try {
+        const availability = await getServiceMonthAvailability(selectedService.id, currentYear, currentMonth);
+        if (isMounted) setMonthAvailability(availability || {});
+      } catch (error) {
+        console.error('Unable to load appointment availability for the selected month:', error);
+        if (isMounted && isInitialLoad) {
+          Alert.alert('Availability Check Failed', 'Unable to load available slots. Please try again.');
+          setShowCalendar(false);
+        }
+      } finally {
+        if (isMounted && isInitialLoad) setIsLoadingMonthAvailability(false);
+        isInitialLoad = false;
+      }
+    };
+
+    setMonthAvailability({});
+    loadMonthAvailability();
+    const channel = supabase
+      .channel(`mobile-booking-${selectedService.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, refreshSchedulesAndAvailability)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_schedule_overrides' }, refreshSchedulesAndAvailability)
+      .subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error(`Booking schedule realtime subscription failed: ${status}`);
+        }
+      });
+
+    const intervalId = setInterval(loadMonthAvailability, 15000);
+    const appStateSubscription = AppState.addEventListener('change', state => {
+      if (state === 'active') loadMonthAvailability();
+    });
+
+    return () => {
+      isMounted = false;
+      clearInterval(intervalId);
+      appStateSubscription.remove();
+      supabase.removeChannel(channel);
+    };
+  }, [selectedService, currentYear, currentMonth, showCalendar]);
 
   const monthsList = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
   ];
   const daysOfWeek = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-  const availableYears = [2026, 2027, 2028];
+  const availableYears = [TODAY.getFullYear(), TODAY.getFullYear() + 1, TODAY.getFullYear() + 2];
 
   const generateMonthDays = (year, month) => {
     const firstDayIndex = new Date(year, month, 1).getDay();
@@ -52,21 +144,41 @@ export default function BookingScreen({ onGoBack }) {
 
   const currentMonthDays = generateMonthDays(currentYear, currentMonth);
 
-  const getRemainingSlots = (service, year, month, day) => {
-    if (!service || !day) return 10;
-    const yearBookings = service.bookings?.[year] || {};
-    const monthBookings = yearBookings[month] || {};
-    const bookedCount = monthBookings[day] || 0;
-    return Math.max(0, (service.maxSlotsPerDay || 10) - bookedCount);
-  };
-
   const getTodayStatus = (service) => {
+    const todayKey = `${TODAY.getFullYear()}-${String(TODAY.getMonth() + 1).padStart(2, '0')}-${String(TODAY.getDate()).padStart(2, '0')}`;
+    if (service?.dateOverrides?.[todayKey]?.is_closed) return 'Closed Today';
     const isAvailableDay = service?.availableDays?.includes(TODAY.getDay());
     if (!isAvailableDay) {
       return "No Clinic Scheduled Today";
     }
-    const remaining = getRemainingSlots(service, TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate());
-    return remaining === 0 ? "Fully Booked Today" : `${remaining} of 10 slots left today`;
+    const capacity = service.dateOverrides?.[todayKey]?.capacity ?? service.maxSlotsPerDay ?? 0;
+    return capacity === 0 ? 'No appointment capacity today' : `Scheduled today · Capacity: ${capacity}`;
+  };
+
+  const timeToMinutes = (value) => {
+    const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);
+    if (!match) return null;
+
+    let hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    const period = match[3]?.toUpperCase();
+    if (period) {
+      hours = hours % 12 + (period === 'PM' ? 12 : 0);
+    }
+    return hours * 60 + minutes;
+  };
+
+  const getTimeSlotsForDate = (service, year, month, day) => {
+    if (!service || !day) return [];
+    const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const override = service.dateOverrides?.[dateKey];
+    const start = timeToMinutes(override?.start_time || service.startTime);
+    const end = timeToMinutes(override?.end_time || service.endTime);
+
+    return (service.timeSlots || []).filter(time => {
+      const minutes = timeToMinutes(time);
+      return minutes !== null && (start === null || minutes >= start) && (end === null || minutes < end);
+    });
   };
 
   const handleSelectService = (service) => {
@@ -74,6 +186,7 @@ export default function BookingScreen({ onGoBack }) {
     setSelectedDate(null);
     setSelectedTime(null);
     setPatientIdInput('');
+    setPatientDateOfBirth('');
     setStep('calendar');
     setCurrentYear(TODAY.getFullYear());
     setCurrentMonth(TODAY.getMonth());
@@ -88,29 +201,39 @@ export default function BookingScreen({ onGoBack }) {
     return checkDate < todayZero;
   };
 
-  const handleSelectDate = (dateObj) => {
+  const handleSelectDate = async (dateObj) => {
     if (!dateObj.day || !selectedService) return;
     
+    const dateKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
+    const override = selectedService.dateOverrides?.[dateKey];
     const availableDays = selectedService.availableDays || [];
     const isAvailableDay = availableDays.includes(dateObj.weekday);
-    const remainingSlots = getRemainingSlots(selectedService, currentYear, currentMonth, dateObj.day);
-
     if (isPastDate(dateObj.day)) {
       Alert.alert("Date Passed", "You cannot reserve a consultation slot for a date that has already passed.");
       return;
     }
 
-    if (!isAvailableDay) {
+    if (!isAvailableDay || override?.is_closed) {
       Alert.alert("Clinic Closed", "This clinical service is not scheduled on this day of the week.");
       return;
     }
 
-    if (remainingSlots === 0) {
-      Alert.alert("Date Fully Booked", "Sorry, all 10 slots for this date are fully taken.");
-      return;
+    setIsCheckingDate(true);
+    try {
+      const appointmentDate = dateKey;
+      const remainingSlots = await getServiceDateAvailability(selectedService.id, appointmentDate);
+      setMonthAvailability(prev => ({ ...prev, [appointmentDate]: remainingSlots }));
+      if (remainingSlots <= 0) {
+        Alert.alert('Date Fully Booked', 'No appointment capacity remains for this service on the selected date.');
+        return;
+      }
+      setSelectedDate(dateObj.day);
+    } catch (error) {
+      console.error('Unable to verify appointment availability:', error);
+      Alert.alert('Availability Check Failed', 'Unable to check this date right now. Please try again.');
+    } finally {
+      setIsCheckingDate(false);
     }
-
-    setSelectedDate(dateObj.day);
   };
 
   const handleMonthChange = (direction) => {
@@ -149,20 +272,24 @@ export default function BookingScreen({ onGoBack }) {
 
   const handleProceedToVerify = () => {
     if (!selectedDate) return;
-    if (selectedService && selectedService.timeSlots?.length > 0) {
-      setSelectedTime(selectedService.timeSlots[0]);
+    const availableTimeSlots = getTimeSlotsForDate(selectedService, currentYear, currentMonth, selectedDate);
+    if (availableTimeSlots.length === 0) {
+      Alert.alert('No Appointment Times', 'There are no appointment times available for this date.');
+      return;
     }
+    setSelectedTime(availableTimeSlots[0]);
     setStep('verify');
   };
 
-  const handleConfirmBooking = () => {
+  const handleConfirmBooking = async () => {
     Keyboard.dismiss();
     const cleanId = patientIdInput.trim().toUpperCase();
+    const isoDateOfBirth = dateOfBirthToISO(patientDateOfBirth);
 
-    if (!MOCK_PATIENTS[cleanId]) {
+    if (!/^[A-Z]{3}\d{3}$/.test(cleanId) || !isoDateOfBirth) {
       Alert.alert(
-        "Invalid Patient ID",
-        "We couldn't find a record with that Patient ID. Please check your clinical card."
+        'Verify Patient Details',
+        'Enter a valid Patient ID and date of birth in MM-DD-YYYY format.'
       );
       return;
     }
@@ -172,39 +299,57 @@ export default function BookingScreen({ onGoBack }) {
       return;
     }
 
-    const patientName = MOCK_PATIENTS[cleanId].name;
-    const remaining = getRemainingSlots(selectedService, currentYear, currentMonth, selectedDate);
-    const slotNumber = 11 - remaining;
-
     setIsPreparingConfirmation(true);
     setShowConfirmationDialog(false);
-    setConfirmationSummary({
-      patientName,
-      slotNumber,
-      serviceName: selectedService.name,
-      dateLabel: `${monthsList[currentMonth]} ${selectedDate}, ${currentYear}`,
-      time: selectedTime,
-    });
-
-    setTimeout(() => {
+    try {
+      const patient = await lookupPatientStatus(cleanId, isoDateOfBirth);
+      setConfirmationSummary({
+        patientId: cleanId,
+        patientDateOfBirth: isoDateOfBirth,
+        patientName: patient.name,
+        serviceId: selectedService.id,
+        serviceName: selectedService.name,
+        appointmentDate: `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(selectedDate).padStart(2, '0')}`,
+        dateLabel: `${monthsList[currentMonth]} ${selectedDate}, ${currentYear}`,
+        time: selectedTime,
+      });
       setIsPreparingConfirmation(false);
       setShowConfirmationDialog(true);
-    }, 1000);
+    } catch (error) {
+      console.error('Unable to verify patient before booking:', error);
+      Alert.alert('Patient Verification Failed', error.message || 'Check the Patient ID and date of birth.');
+      setIsPreparingConfirmation(false);
+    }
   };
 
-  const finalizeReservation = () => {
+  const finalizeReservation = async () => {
     const patientName = confirmationSummary?.patientName;
     const dateLabel = confirmationSummary?.dateLabel;
     const time = confirmationSummary?.time;
 
-    if (selectedService) {
-      if (!selectedService.bookings) selectedService.bookings = {};
-      if (!selectedService.bookings[currentYear]) selectedService.bookings[currentYear] = {};
-      if (!selectedService.bookings[currentYear][currentMonth]) selectedService.bookings[currentYear][currentMonth] = {};
-      if (!selectedService.bookings[currentYear][currentMonth][selectedDate]) {
-        selectedService.bookings[currentYear][currentMonth][selectedDate] = 0;
-      }
-      selectedService.bookings[currentYear][currentMonth][selectedDate] += 1;
+    if (!confirmationSummary) return;
+    setIsSavingReservation(true);
+    try {
+      await createPatientAppointment({
+        patientId: confirmationSummary.patientId,
+        dateOfBirth: confirmationSummary.patientDateOfBirth,
+        serviceId: confirmationSummary.serviceId,
+        appointmentDate: confirmationSummary.appointmentDate,
+        appointmentTime: confirmationSummary.time,
+      });
+      setMonthAvailability(prev => ({
+        ...prev,
+        [confirmationSummary.appointmentDate]: Math.max(
+          (prev[confirmationSummary.appointmentDate] ?? 1) - 1,
+          0,
+        ),
+      }));
+    } catch (error) {
+      console.error('Unable to save patient appointment:', error);
+      Alert.alert('Booking Failed', error.message || 'The appointment could not be saved. Please try again.');
+      return;
+    } finally {
+      setIsSavingReservation(false);
     }
 
     setShowConfirmationDialog(false);
@@ -236,12 +381,14 @@ export default function BookingScreen({ onGoBack }) {
           Book Appointment
         </Text>
       </View>
-
       <ScrollView className="flex-1 px-4 py-6" showsVerticalScrollIndicator={false}>
         <View className="mb-6 px-1">
           <Text className="text-xl font-black text-blue-950">Select a Help Desk Service</Text>
           <Text className="text-blue-600/70 font-medium text-sm mt-1">
             Choose from the active Barangay medical services to schedule your appointment.
+          </Text>
+          <Text className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+            Services, schedules, and reservations use the clinic database.
           </Text>
         </View>
 
@@ -249,17 +396,34 @@ export default function BookingScreen({ onGoBack }) {
           Available Programs & Schedules
         </Text>
 
+        {isLoadingServices ? (
+          <View className="flex-row items-center justify-center rounded-3xl border border-blue-100 bg-white p-8">
+            <ActivityIndicator color="#1e3a8a" />
+            <Text className="ml-3 font-semibold text-blue-900">Loading services...</Text>
+          </View>
+        ) : servicesError ? (
+          <View className="rounded-3xl border border-red-100 bg-white p-6">
+            <Text className="text-center font-semibold text-red-700">{servicesError}</Text>
+            <TouchableOpacity onPress={loadServices} className="mt-4 items-center rounded-xl bg-blue-900 py-3">
+              <Text className="font-bold text-white">Try Again</Text>
+            </TouchableOpacity>
+          </View>
+        ) : services.length === 0 ? (
+          <View className="rounded-3xl border border-blue-100 bg-white p-6">
+            <Text className="text-center font-semibold text-blue-900">No active services are available.</Text>
+          </View>
+        ) : (
         <View className="bg-white rounded-3xl shadow-sm border border-blue-100/50 overflow-hidden mb-8">
-          {CLINIC_SERVICES.map((service, index) => {
+          {services.map((service, index) => {
             const todayStatusText = getTodayStatus(service);
-            const isFullyBookedToday = todayStatusText.includes("Fully Booked") || todayStatusText.includes("No Clinic");
+            const isUnavailableToday = todayStatusText.includes('Closed') || todayStatusText.includes('No Clinic') || todayStatusText.includes('No appointment');
 
             return (
               <TouchableOpacity
                 key={service.id}
                 onPress={() => handleSelectService(service)}
                 className={`flex-row items-center p-5 border-b border-blue-50 active:bg-blue-50/20 ${
-                  index === CLINIC_SERVICES.length - 1 ? 'border-b-0' : ''
+                  index === services.length - 1 ? 'border-b-0' : ''
                 }`}
               >
                 <View className={`${service.bgColor || 'bg-blue-50'} p-3 rounded-xl mr-4`}>
@@ -277,7 +441,7 @@ export default function BookingScreen({ onGoBack }) {
                     Attended by: {service.attendedBy}
                   </Text>
                   <Text className={`text-[11px] font-extrabold mt-2 ${
-                    isFullyBookedToday ? 'text-red-500' : 'text-emerald-600'
+                    isUnavailableToday ? 'text-red-500' : 'text-emerald-600'
                   }`}>
                     {todayStatusText}
                   </Text>
@@ -288,6 +452,7 @@ export default function BookingScreen({ onGoBack }) {
             );
           })}
         </View>
+        )}
       </ScrollView>
 
       {/* Slide up Modal */}
@@ -322,7 +487,7 @@ export default function BookingScreen({ onGoBack }) {
                   <View className="flex-row gap-x-4 mb-5 px-1">
                     <View className="flex-row items-center gap-x-1.5">
                       <View className="w-3 h-3 rounded-full bg-emerald-500" />
-                      <Text className="text-[11px] font-bold text-blue-900/60">Available</Text>
+                      <Text className="text-[11px] font-bold text-blue-900/60">Scheduled</Text>
                     </View>
                     <View className="flex-row items-center gap-x-1.5">
                       <View className="w-3 h-3 rounded-full bg-slate-200" />
@@ -366,15 +531,17 @@ export default function BookingScreen({ onGoBack }) {
 
                       const availableDays = selectedService.availableDays || [];
                       const isAvailableDay = availableDays.includes(dateObj.weekday);
-                      const remainingSlots = getRemainingSlots(selectedService, currentYear, currentMonth, dateObj.day);
+                      const dateKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(dateObj.day).padStart(2, '0')}`;
+                      const remainingSlots = monthAvailability[dateKey];
                       const dateIsPassed = isPastDate(dateObj.day);
+                      const isAvailabilityKnown = remainingSlots !== undefined;
                       const isSelectable = isAvailableDay && remainingSlots > 0 && !dateIsPassed;
                       const isCurrentlySelected = selectedDate === dateObj.day;
 
                       return (
                         <TouchableOpacity
                           key={idx}
-                          disabled={!isSelectable}
+                          disabled={!isSelectable || isCheckingDate || isLoadingMonthAvailability || !isAvailabilityKnown}
                           onPress={() => handleSelectDate(dateObj)}
                           className="w-[14.28%] aspect-square p-1 items-center justify-center"
                         >
@@ -396,11 +563,12 @@ export default function BookingScreen({ onGoBack }) {
                             }`}>
                               {dateObj.day}
                             </Text>
-
-                            {isSelectable && !isCurrentlySelected && (
-                              <View className="absolute bottom-1 w-4 h-2.5 items-center justify-center bg-emerald-500 rounded-full">
-                                <Text className="text-[7px] text-white font-extrabold">{remainingSlots}</Text>
-                              </View>
+                            {isAvailableDay && !dateIsPassed && isAvailabilityKnown && (
+                              <Text className={`text-[8px] font-bold ${
+                                isCurrentlySelected ? 'text-blue-100' : isSelectable ? 'text-emerald-700' : 'text-slate-400'
+                              }`}>
+                                {remainingSlots} left
+                              </Text>
                             )}
                           </View>
                         </TouchableOpacity>
@@ -409,15 +577,19 @@ export default function BookingScreen({ onGoBack }) {
                   </View>
 
                   <TouchableOpacity
-                    disabled={!selectedDate}
+                    disabled={!selectedDate || isCheckingDate}
                     onPress={handleProceedToVerify}
                     className={`py-4 rounded-2xl items-center ${
                       selectedDate ? 'bg-blue-900 shadow-md' : 'bg-blue-100'
                     }`}
                   >
                     <Text className={`font-bold text-base ${selectedDate ? 'text-white' : 'text-blue-300'}`}>
-                      {selectedDate 
-                        ? `Continue to Reservation (${getRemainingSlots(selectedService, currentYear, currentMonth, selectedDate)} slots left)` 
+                      {isLoadingMonthAvailability
+                        ? 'Loading available slots...'
+                        : isCheckingDate
+                        ? 'Checking availability...'
+                        : selectedDate
+                        ? 'Continue to Reservation'
                         : 'Select an Active Day'}
                     </Text>
                   </TouchableOpacity>
@@ -435,12 +607,15 @@ export default function BookingScreen({ onGoBack }) {
                       </Text>
                     </View>
                   </View>
+                  <Text className="text-xs font-bold text-emerald-700 mb-4">
+                    {monthAvailability[`${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(selectedDate).padStart(2, '0')}`]} slots remaining for this date.
+                  </Text>
 
                   <Text className="text-sm font-bold text-blue-900/80 mb-2">
                     Select Appointment Time
                   </Text>
                   <View className="flex-row flex-wrap gap-2 mb-5">
-                    {selectedService.timeSlots?.map((time) => {
+                    {getTimeSlotsForDate(selectedService, currentYear, currentMonth, selectedDate).map((time) => {
                       const isSelectedTime = selectedTime === time;
                       return (
                         <TouchableOpacity
@@ -468,17 +643,32 @@ export default function BookingScreen({ onGoBack }) {
                   <View className="flex-row gap-x-2 mb-2">
                     <TextInput
                       className="flex-1 bg-blue-50/40 px-4 py-3.5 rounded-xl text-blue-950 font-bold border border-blue-100/50 focus:border-blue-500"
-                      placeholder="e.g., PT-101"
+                      placeholder="Patient ID"
                       placeholderTextColor="#94a3b8"
                       value={patientIdInput}
-                      onChangeText={setPatientIdInput}
+                      onChangeText={value => setPatientIdInput(value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6))}
+                      maxLength={6}
                       autoCapitalize="characters"
                       autoCorrect={false}
                     />
                   </View>
+
+                  <Text className="text-sm font-bold text-blue-900/80 mb-2">
+                    Date of Birth
+                  </Text>
+                  <TextInput
+                    className="mb-3 bg-blue-50/40 px-4 py-3.5 rounded-xl text-blue-950 font-bold border border-blue-100/50 focus:border-blue-500"
+                    placeholder="MM-DD-YYYY"
+                    placeholderTextColor="#94a3b8"
+                    value={patientDateOfBirth}
+                    onChangeText={value => setPatientDateOfBirth(formatDateOfBirthInput(value))}
+                    maxLength={10}
+                    keyboardType="number-pad"
+                    autoCorrect={false}
+                  />
                   
                   <Text className="text-xs text-blue-600/70 font-semibold mb-6">
-                    We'll match your Patient ID number against clinic database records to lock this reservation.
+                    Your Patient ID and date of birth verify the booking against clinic records.
                   </Text>
 
                   <View className="flex-row gap-x-3">
@@ -490,7 +680,7 @@ export default function BookingScreen({ onGoBack }) {
                     </TouchableOpacity>
                     
                     <TouchableOpacity
-                      disabled={!patientIdInput.trim() || !selectedTime}
+                      disabled={!patientIdInput.trim() || !patientDateOfBirth || !selectedTime}
                       onPress={handleConfirmBooking}
                       className={`flex-1 py-4 rounded-2xl items-center justify-center ${
                         (patientIdInput.trim() && selectedTime) ? 'bg-emerald-600 shadow-md' : 'bg-slate-200'
@@ -529,49 +719,64 @@ export default function BookingScreen({ onGoBack }) {
         visible={showConfirmationDialog}
         animationType="fade"
         transparent={true}
-        onRequestClose={() => setShowConfirmationDialog(false)}
+        onRequestClose={() => {
+          if (!isSavingReservation) setShowConfirmationDialog(false);
+        }}
       >
         <View className="flex-1 justify-center items-center bg-black/45 px-5">
           <View className="bg-white rounded-[30px] p-6 w-full shadow-2xl border border-blue-100">
-            <View className="items-center mb-5">
-              <View className="bg-amber-100 w-16 h-16 rounded-full items-center justify-center mb-3">
-                <MaterialCommunityIcons name="calendar-check" size={28} color="#1d4ed8" />
+            {isSavingReservation ? (
+              <View className="items-center py-8">
+                <ActivityIndicator size="large" color="#059669" />
+                <Text className="mt-4 text-lg font-black text-blue-950 text-center">Booking appointment...</Text>
+                <Text className="mt-2 text-sm text-blue-700 text-center">
+                  Saving your reservation. Please wait.
+                </Text>
               </View>
-              <Text className="text-xl font-black text-blue-950 text-center">Confirm Reservation</Text>
-            </View>
+            ) : (
+              <>
+                <View className="items-center mb-5">
+                  <View className="bg-amber-100 w-16 h-16 rounded-full items-center justify-center mb-3">
+                    <MaterialCommunityIcons name="calendar-check" size={28} color="#1d4ed8" />
+                  </View>
+                  <Text className="text-xl font-black text-blue-950 text-center">Confirm Reservation</Text>
+                </View>
 
-            <View className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mb-5">
-              <Text className="text-xs font-black uppercase tracking-widest text-blue-600">Appointment Summary</Text>
-              <Text className="mt-2 text-base font-extrabold text-blue-950">
-                {confirmationSummary?.serviceName}
-              </Text>
-              <Text className="mt-1 text-sm font-semibold text-blue-700">
-                {confirmationSummary?.patientName}
-              </Text>
-              <Text className="mt-2 text-sm text-blue-800 font-semibold">
-                Slot #{confirmationSummary?.slotNumber} • {confirmationSummary?.dateLabel} • {confirmationSummary?.time}
-              </Text>
-            </View>
+                <View className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mb-5">
+                  <Text className="text-xs font-black uppercase tracking-widest text-blue-600">Appointment Summary</Text>
+                  <Text className="mt-2 text-base font-extrabold text-blue-950">
+                    {confirmationSummary?.serviceName}
+                  </Text>
+                  <Text className="mt-1 text-sm font-semibold text-blue-700">
+                    {confirmationSummary?.patientName}
+                  </Text>
+                  <Text className="mt-2 text-sm text-blue-800 font-semibold">
+                    {confirmationSummary?.dateLabel} • {confirmationSummary?.time}
+                  </Text>
+                </View>
 
-            <Text className="text-sm text-blue-700 leading-6 text-center px-2 mb-5">
-              Please confirm this booking to reserve the selected slot for the patient.
-            </Text>
+                <Text className="text-sm text-blue-700 leading-6 text-center px-2 mb-5">
+                  Confirm to save this appointment to the clinic database.
+                </Text>
 
-            <View className="flex-row gap-x-3">
-              <TouchableOpacity
-                onPress={() => setShowConfirmationDialog(false)}
-                className="flex-1 py-3.5 border border-blue-200 rounded-2xl items-center"
-              >
-                <Text className="text-blue-700 font-bold text-base">Cancel</Text>
-              </TouchableOpacity>
+                <View className="flex-row gap-x-3">
+                  <TouchableOpacity
+                    onPress={() => setShowConfirmationDialog(false)}
+                    className="flex-1 py-3.5 border border-blue-200 rounded-2xl items-center"
+                  >
+                    <Text className="text-blue-700 font-bold text-base">Cancel</Text>
+                  </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={finalizeReservation}
-                className="flex-1 py-3.5 bg-emerald-600 rounded-2xl items-center shadow-md"
-              >
-                <Text className="text-white font-black text-base">Confirm & Book</Text>
-              </TouchableOpacity>
-            </View>
+                  <TouchableOpacity
+                    onPress={finalizeReservation}
+                    disabled={isSavingReservation}
+                    className="flex-1 py-3.5 bg-emerald-600 rounded-2xl items-center shadow-md"
+                  >
+                    <Text className="text-white font-black text-base">Confirm & Book</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>

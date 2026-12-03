@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, CalendarDays, Calendar, Clock, CheckCircle2, CalendarClock, Loader2, AlertCircle } from 'lucide-react';
-import { INITIAL_APPOINTMENTS } from '../components/mockPatients.js';
+import { fetchServicesWithSchedules } from '../lib/services.js';
 
 export default function AppointmentsPage({ 
-  appointments = INITIAL_APPOINTMENTS, 
+  appointments = [],
+  isLoading = false,
+  loadError = '',
   searchTerm = '', 
   setSearchTerm = () => {}, 
   onStatusChange = () => {} 
@@ -13,6 +15,23 @@ export default function AppointmentsPage({
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL', 'Pending', 'Approved', 'Rescheduled'
   const [pendingAction, setPendingAction] = useState(null);
   const [actionAlert, setActionAlert] = useState({ show: false, type: '', message: '' });
+  const [services, setServices] = useState([]);
+  const [servicesError, setServicesError] = useState('');
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchServicesWithSchedules()
+      .then(data => {
+        if (isMounted) setServices(data);
+      })
+      .catch(error => {
+        console.error('Unable to load appointment capacity settings:', error);
+        if (isMounted) setServicesError('Unable to load service capacities. Approvals are disabled.');
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const showActionAlert = (type, message) => {
     setActionAlert({ show: true, type, message });
@@ -25,19 +44,30 @@ export default function AppointmentsPage({
   const approvedCount = appointments.filter(a => a.status === 'Approved').length;
   const rescheduledCount = appointments.filter(a => a.status === 'Rescheduled').length;
 
-  // 3. Daily Capacity Logic calculation (10 max limit per day)
-  const capacityPerDay = appointments.reduce((acc, app) => {
-    if (!app.date) return acc;
-    if (!acc[app.date]) {
-      acc[app.date] = { totalApproved: 0 };
-    }
-    if (app.status === 'Approved') {
-      acc[app.date].totalApproved += 1;
-    }
-    return acc;
-  }, {});
-
-  const sortedDates = Object.keys(capacityPerDay).sort();
+  const serviceById = useMemo(() => new Map(services.map(service => [service.id, service])), [services]);
+  const capacityFor = (serviceId, date) => {
+    const service = serviceById.get(serviceId);
+    if (!service || !date || service.dateClosures[date]) return 0;
+    const weekday = new Date(`${date}T00:00:00`).getDay();
+    if (!service.allowedDays.includes(weekday)) return 0;
+    return service.dateSlots[date] ?? service.defaultCapacity ?? 0;
+  };
+  const reservedForDate = (serviceId, date, excludingId) => appointments.filter(appointment => (
+    appointment.date === date &&
+    appointment.serviceId === serviceId &&
+    appointment.id !== excludingId &&
+    !['cancelled', 'rejected'].includes(appointment.status?.toLowerCase())
+  )).length;
+  const sortedDates = [...new Set(appointments.map(app => app.date).filter(Boolean))].sort();
+  const capacityPerDay = Object.fromEntries(sortedDates.map(date => [
+    date,
+    {
+      totalCapacity: services.reduce((total, service) => total + capacityFor(service.id, date), 0),
+      reserved: appointments.filter(app => (
+        app.date === date && !['cancelled', 'rejected'].includes(app.status?.toLowerCase())
+      )).length,
+    },
+  ]));
 
   // 4. Multi-layered structural records filtering
   const filteredAppointments = appointments.filter(app => {
@@ -55,13 +85,14 @@ export default function AppointmentsPage({
     return matchesSearch && matchesDate && matchesStatus;
   });
 
-  const handleStatusAction = (app, nextStatus) => {
+  const handleStatusAction = async (app, nextStatus) => {
     if (pendingAction) return;
 
     if (nextStatus === 'Approved') {
-      const approvedForTargetDate = capacityPerDay[app.date]?.totalApproved || 0;
-      if (approvedForTargetDate >= 10) {
-        showActionAlert('error', `Daily limit reached. Slots for ${app.date} are full (10/10), so this appointment could not be approved.`);
+      const capacity = capacityFor(app.serviceId, app.date);
+      const reserved = reservedForDate(app.serviceId, app.date, app.id);
+      if (servicesError || capacity <= 0 || reserved >= capacity) {
+        showActionAlert('error', `No service capacity remains for ${app.date}; this appointment could not be approved.`);
         return;
       }
     }
@@ -70,16 +101,15 @@ export default function AppointmentsPage({
     setPendingAction({ id: app.id, status: nextStatus });
     showActionAlert('loading', `${nextStatus === 'Approved' ? 'Approving' : 'Rescheduling'} appointment for ${app.name}...`);
 
-    setTimeout(() => {
-      try {
-        onStatusChange(app.id, nextStatus);
-        setPendingAction(null);
-        showActionAlert('success', `Appointment ${nextStatus === 'Approved' ? 'approved' : 'marked as rescheduled'} successfully.`);
-      } catch {
-        setPendingAction(null);
-        showActionAlert('error', `Unable to complete appointment ${actionLabel}. Please try again.`);
-      }
-    }, 700);
+    try {
+      await onStatusChange(app.id, nextStatus);
+      setPendingAction(null);
+      showActionAlert('success', `Appointment ${nextStatus === 'Approved' ? 'approved' : 'marked as rescheduled'} successfully.`);
+    } catch (error) {
+      console.error(`Unable to complete appointment ${actionLabel}:`, error);
+      setPendingAction(null);
+      showActionAlert('error', error.message || `Unable to complete appointment ${actionLabel}. Please try again.`);
+    }
   };
 
   const getActionAlertStyle = () => {
@@ -108,6 +138,11 @@ export default function AppointmentsPage({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {loadError || servicesError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+          {loadError || servicesError}
+        </p>
+      ) : null}
       {actionAlert.show && (
         <div
           role={actionAlert.type === 'error' ? 'alert' : 'status'}
@@ -222,8 +257,8 @@ export default function AppointmentsPage({
               >
                 <option value="">All Scheduled Dates</option>
                 {sortedDates.map((dateStr) => {
-                  const dayApproved = capacityPerDay[dateStr].totalApproved;
-                  const remainingSlots = 10 - dayApproved;
+                  const { totalCapacity, reserved } = capacityPerDay[dateStr];
+                  const remainingSlots = totalCapacity - reserved;
                   const isFull = remainingSlots <= 0;
 
                   return (
@@ -267,9 +302,13 @@ export default function AppointmentsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-blue-50/60">
-              {filteredAppointments.length > 0 ? (
+              {isLoading ? (
+                <tr><td colSpan="7" className="py-12 text-center text-sm font-semibold text-blue-900">Loading appointments...</td></tr>
+              ) : loadError ? (
+                <tr><td colSpan="7" className="py-12 text-center text-sm font-semibold text-red-700">{loadError}</td></tr>
+              ) : filteredAppointments.length > 0 ? (
                 filteredAppointments.map((app) => {
-                  const isDayFull = (capacityPerDay[app.date]?.totalApproved || 0) >= 10;
+                  const isDayFull = reservedForDate(app.serviceId, app.date, app.id) >= capacityFor(app.serviceId, app.date);
 
                   return (
                     <tr key={app.id} className="hover:bg-blue-50/20 transition">

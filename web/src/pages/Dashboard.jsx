@@ -1,25 +1,26 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import logo from '../../../assets/logo.png';
 import { 
   Users, 
   Calendar, 
-  Settings, 
   LogOut,
   Sliders,
   Loader2,
   X
 } from 'lucide-react';
-
-// Imports: Local Data
-import { INITIAL_APPOINTMENTS } from '../components/mockPatients.js';
+import { supabase } from '../lib/supabase.js';
 
 // Imports: Separated Pages
 import AppointmentsPage from './AppointmentsPage';
 import PatientsPage from './PatientsPage';
 import SchedulesPage from './SchedulesPage';
+import { fetchClinicAppointments, fetchStaffIdentity, updateAppointmentStatus } from '../lib/records.js';
 
 export default function StaffDashboard({ onLogout }) {
-  const [appointments, setAppointments] = useState(INITIAL_APPOINTMENTS);
+  const [appointments, setAppointments] = useState([]);
+  const [isLoadingAppointments, setIsLoadingAppointments] = useState(true);
+  const [appointmentsError, setAppointmentsError] = useState('');
+  const [staffIdentity, setStaffIdentity] = useState({ name: 'Staff Account', role: 'Staff' });
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState('appointments');
   
@@ -27,11 +28,67 @@ export default function StaffDashboard({ onLogout }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutToast, setShowLogoutToast] = useState(false);
 
-  // Actions passed to the sub-page
-  const handleStatusChange = (id, newStatus) => {
-    setAppointments(prev => 
-      prev.map(app => app.id === id ? { ...app, status: newStatus } : app)
-    );
+  useEffect(() => {
+    let isMounted = true;
+    let refreshTimeout;
+    const loadAppointments = async () => {
+      try {
+        const records = await fetchClinicAppointments();
+        if (isMounted) {
+          setAppointments(records);
+          setAppointmentsError('');
+        }
+      } catch (error) {
+        console.error('Unable to load clinic appointments from Supabase:', error);
+        if (isMounted) setAppointmentsError('Unable to load appointments. Check your connection and try again.');
+      } finally {
+        if (isMounted) setIsLoadingAppointments(false);
+      }
+    };
+
+    const scheduleRefresh = () => {
+      window.clearTimeout(refreshTimeout);
+      refreshTimeout = window.setTimeout(loadAppointments, 150);
+    };
+
+    loadAppointments();
+    const channel = supabase
+      .channel('staff-dashboard-appointments')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, scheduleRefresh)
+      .subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error(`Appointment realtime subscription failed: ${status}`);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(refreshTimeout);
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchStaffIdentity()
+      .then(identity => {
+        if (isMounted) setStaffIdentity(identity);
+      })
+      .catch(error => {
+        console.error('Unable to load staff profile details:', error);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleStatusChange = async (id, newStatus) => {
+    await updateAppointmentStatus(id, newStatus);
+    setAppointments(prev => prev.map(app => app.id === id ? { ...app, status: newStatus } : app));
+  };
+
+  const handlePatientDeleted = (patientId) => {
+    setAppointments(prev => prev.filter(appointment => appointment.patientId !== patientId));
   };
 
   // Secure Logout Handler with Simulated Buffer
@@ -39,9 +96,11 @@ export default function StaffDashboard({ onLogout }) {
     setIsLoggingOut(true);
     setShowLogoutToast(true);
 
-    setTimeout(() => {
-      onLogout();
-    }, 1500);
+    onLogout().catch(error => {
+      console.error('Unable to terminate the staff session:', error);
+      setIsLoggingOut(false);
+      setShowLogoutToast(false);
+    });
   };
 
   return (
@@ -148,11 +207,13 @@ export default function StaffDashboard({ onLogout }) {
           
           <div className="flex items-center gap-x-4">
             <div className="text-right">
-              <p className="text-sm font-bold text-slate-955">Nurse Cruz</p>
-              <p className="text-[10px] text-slate-500 font-semibold uppercase">Registered Health Worker</p>
+              <p className="text-sm font-bold text-slate-955">{staffIdentity.name}</p>
+              <p className="text-[10px] text-slate-500 font-semibold uppercase">{staffIdentity.role}</p>
             </div>
             <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center border border-blue-200">
-              <span className="text-blue-900 font-extrabold text-sm">NC</span>
+              <span className="text-blue-900 font-extrabold text-sm">
+                {staffIdentity.name.slice(0, 2).toUpperCase()}
+              </span>
             </div>
           </div>
         </header>
@@ -161,8 +222,10 @@ export default function StaffDashboard({ onLogout }) {
         <div className="flex-1 overflow-y-auto p-8 space-y-8">
           
           {activeTab === 'appointments' && (
-            <AppointmentsPage 
-              appointments={appointments} 
+            <AppointmentsPage
+              appointments={appointments}
+              isLoading={isLoadingAppointments}
+              loadError={appointmentsError}
               searchTerm={searchTerm} 
               setSearchTerm={setSearchTerm} 
               onStatusChange={handleStatusChange} 
@@ -170,7 +233,7 @@ export default function StaffDashboard({ onLogout }) {
           )}
 
           {activeTab === 'patients' && (
-            <PatientsPage appointments={appointments} />
+            <PatientsPage appointments={appointments} onPatientDeleted={handlePatientDeleted} />
           )}
 
           {activeTab === 'services' && (

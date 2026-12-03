@@ -1,19 +1,22 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search, UserCheck, Plus, X, UserPlus, Trash2, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { supabase } from '../lib/supabase.js';
 
-// Matches exact component name
 import PatientsRecords from './PatientsRecords.jsx';
-// Import directly from unified mock data file
-import { INITIAL_PATIENTS } from '../components/mockPatients.js';
+import { generatePatientId } from '../utils/patientId.js';
+import {
+  addPatientHistory,
+  createPatientRecord,
+  deletePatientHistory,
+  deletePatientRecord,
+  fetchClinicRecords,
+  updatePatientRecord,
+} from '../lib/records.js';
 
-export default function PatientsPage({ appointments = [] }) {
-  const [patients, setPatients] = useState(() => {
-    return INITIAL_PATIENTS.map(p => ({ 
-      ...p, 
-      history: p.history || [],
-      appointments: p.appointments || []
-    }));
-  });
+export default function PatientsPage({ appointments = [], onPatientDeleted = () => {} }) {
+  const [patients, setPatients] = useState([]);
+  const [isLoadingPatients, setIsLoadingPatients] = useState(true);
+  const [patientsError, setPatientsError] = useState('');
   const [search, setSearch] = useState('');
   
   // Selected Profile Context
@@ -30,10 +33,54 @@ export default function PatientsPage({ appointments = [] }) {
   // Baseline Registration Data State
   const [formData, setFormData] = useState({
     name: '',
-    age: '',
+    dob: '',
     gender: 'Male',
     contact: ''
   });
+
+  useEffect(() => {
+    let isMounted = true;
+    let refreshTimeout;
+    const loadPatients = async () => {
+      try {
+        const { patients: loadedPatients } = await fetchClinicRecords();
+        if (isMounted) {
+          setPatients(loadedPatients);
+          setSelectedPatient(current => current
+            ? loadedPatients.find(patient => patient.id === current.id) || null
+            : null);
+          setPatientsError('');
+        }
+      } catch (error) {
+        console.error('Unable to load patient records from Supabase:', error);
+        if (isMounted) setPatientsError('Unable to load patient records. Check your connection and staff permissions.');
+      } finally {
+        if (isMounted) setIsLoadingPatients(false);
+      }
+    };
+    const scheduleRefresh = () => {
+      window.clearTimeout(refreshTimeout);
+      refreshTimeout = window.setTimeout(loadPatients, 150);
+    };
+
+    loadPatients();
+    const channel = supabase
+      .channel('staff-patient-records')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'patients' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'patient_history' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, scheduleRefresh)
+      .subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error(`Patient records realtime subscription failed: ${status}`);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(refreshTimeout);
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const sortedPatients = [...patients].sort((a, b) => {
     const numA = parseInt(a.id.replace(/\D/g, ''), 10) || 0;
@@ -89,9 +136,7 @@ export default function PatientsPage({ appointments = [] }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    if (name === 'age') {
-      setFormData(prev => ({ ...prev, age: value.replace(/\D/g, '') }));
-    } else if (name === 'contact') {
+    if (name === 'contact') {
       setFormData(prev => ({ ...prev, contact: value.replace(/\D/g, '').slice(0, 11) }));
     } else {
       setFormData(prev => ({ ...prev, [name]: value }));
@@ -99,13 +144,14 @@ export default function PatientsPage({ appointments = [] }) {
   };
 
   // Sync back edited demographic data from <PatientsRecords />
-  const handleUpdatePatientFromRecords = (updatedPatient) => {
+  const handleUpdatePatientFromRecords = async (updatedPatient) => {
+    await updatePatientRecord(updatedPatient);
     setPatients(prev => prev.map(p => p.id === updatedPatient.id ? updatedPatient : p));
     setSelectedPatient(updatedPatient);
   };
 
-  // Append new diagnostic tracking parameters generated inside sub-view
-  const handleAddHistoryFromRecords = (patientId, newRecord) => {
+  const handleAddHistoryFromRecords = async (patientId, newRecord) => {
+    await addPatientHistory(patientId, newRecord);
     setPatients(prev => prev.map(p => {
       if (p.id === patientId) {
         return { ...p, history: [newRecord, ...(p.history || [])] };
@@ -118,7 +164,8 @@ export default function PatientsPage({ appointments = [] }) {
     }));
   };
 
-  const handleDeleteHistoryFromRecords = (patientId, recordId) => {
+  const handleDeleteHistoryFromRecords = async (patientId, recordId) => {
+    await deletePatientHistory(recordId);
     setPatients(prev => prev.map(p => {
       if (p.id === patientId) {
         return { ...p, history: (p.history || []).filter(record => record.id !== recordId) };
@@ -136,78 +183,67 @@ export default function PatientsPage({ appointments = [] }) {
     e.preventDefault();
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      try {
-        const maxIdNumber = patients.reduce((max, p) => {
-          const num = parseInt(p.id.replace(/\D/g, ''), 10) || 100;
-          return num > max ? num : max;
-        }, 100);
-        
-        const newPatientId = `PT-${maxIdNumber + 1}`;
+    const birthDate = new Date(`${formData.dob}T00:00:00`);
+    const today = new Date();
+    let age = today.getFullYear() - birthDate.getFullYear();
+    if (
+      today.getMonth() < birthDate.getMonth() ||
+      (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())
+    ) age -= 1;
+    if (Number.isNaN(birthDate.getTime()) || age < 0) {
+      setIsSubmitting(false);
+      triggerToast('error', 'Enter a valid date of birth.');
+      return;
+    }
 
-        const newPatient = {
-          id: newPatientId,
-          status: "Active",
-          name: formData.name.trim(),
-          age: parseInt(formData.age, 10) || 0,
-          dob: "N/A",
-          gender: formData.gender,
-          civilStatus: "Single",
-          contact: formData.contact,
-          email: `${formData.name.toLowerCase().replace(/\s+/g, '.')}@email.com`,
-          address: "Cityville",
-          occupation: "N/A",
-          philHealthNo: "N/A",
-          avatar: null,
-          overview: {
-            lastVisited: "N/A",
-            clinic: "General Consultation",
-            dateLastVisited: "N/A",
-            illnessCondition: "Initial Intake"
-          },
-          demographics: {
-            height: "N/A",
-            weight: "N/A",
-            bloodType: "N/A",
-            allergies: "NKA",
-            contactPerson: "N/A",
-            emergencyContact: "N/A"
-          },
-          currentCondition: {
-            condition: "General Health Evaluation",
-            notes: "Newly registered patient record."
-          },
-          appointments: [],
-          history: []
-        };
+    const newPatientId = generatePatientId(patients.map(patient => patient.id));
+    const newPatient = {
+      id: newPatientId,
+      status: 'Active',
+      name: formData.name.trim(),
+      age,
+      dob: formData.dob,
+      gender: formData.gender,
+      contact: formData.contact,
+      currentCondition: {
+        condition: 'General Health Evaluation',
+        notes: 'Newly registered patient record.',
+      },
+      demographics: {},
+      appointments: [],
+      history: [],
+    };
 
+    createPatientRecord(newPatient)
+      .then(() => {
         setPatients(prev => [...prev, newPatient]);
         setIsModalOpen(false);
-        setFormData({ name: '', age: '', gender: 'Male', contact: '' });
+        setFormData({ name: '', dob: '', gender: 'Male', contact: '' });
         triggerToast('create', `${newPatient.name} has been successfully registered under ${newPatientId}.`);
-      } catch (err) {
-        triggerToast('error', 'Failed to add patient to database registry.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    }, 1200);
+      })
+      .catch(error => {
+        console.error('Unable to register patient:', error);
+        triggerToast('error', error.message || 'Failed to add patient to database registry.');
+      })
+      .finally(() => setIsSubmitting(false));
   };
 
   const handleDeletePatient = (id, name) => {
     const confirmed = window.confirm(`Are you sure you want to permanently remove patient profile: ${name} (${id})?`);
     if (confirmed) {
       setDeletingId(id);
-      setTimeout(() => {
-        try {
+      deletePatientRecord(id)
+        .then(() => {
           setPatients(prev => prev.filter(p => p.id !== id));
+          onPatientDeleted(id);
           if (selectedPatient?.id === id) setSelectedPatient(null);
-          triggerToast('delete', `The profile record of ${name} (${id}) was completely wiped from the registry.`);
-        } catch (err) {
-          triggerToast('error', 'Critical failure: Deletion stopped by server rules.');
-        } finally {
-          setDeletingId(null);
-        }
-      }, 1000);
+          triggerToast('delete', `The profile record of ${name} (${id}) was deleted.`);
+        })
+        .catch(error => {
+          console.error('Unable to delete patient:', error);
+          triggerToast('error', error.message || 'Patient deletion failed.');
+        })
+        .finally(() => setDeletingId(null));
     }
   };
 
@@ -276,6 +312,11 @@ export default function PatientsPage({ appointments = [] }) {
             </div>
           </div>
 
+          {isLoadingPatients ? (
+            <p role="status" className="py-12 text-center text-sm font-semibold text-blue-900">Loading patient records...</p>
+          ) : patientsError ? (
+            <p role="alert" className="py-12 text-center text-sm font-semibold text-red-700">{patientsError}</p>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -331,6 +372,7 @@ export default function PatientsPage({ appointments = [] }) {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -366,17 +408,15 @@ export default function PatientsPage({ appointments = [] }) {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-blue-900 uppercase tracking-widest pl-1 mb-2">Age</label>
+                  <label className="block text-xs font-bold text-blue-900 uppercase tracking-widest pl-1 mb-2">Date of Birth</label>
                   <input
-                    type="text"
-                    name="age"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
+                    type="date"
+                    name="dob"
                     required
                     disabled={isSubmitting}
-                    value={formData.age}
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={formData.dob}
                     onChange={handleChange}
-                    placeholder="e.g. 28"
                     className="w-full bg-blue-50/30 border border-blue-100 px-4 py-3 rounded-2xl text-sm focus:outline-none focus:border-blue-900 focus:bg-white font-semibold text-blue-955"
                   />
                 </div>

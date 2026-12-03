@@ -1,179 +1,48 @@
-import React from 'react';
-import { Text, View, TouchableOpacity, ScrollView, StatusBar, Platform } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Text, View, TouchableOpacity, ScrollView, StatusBar, Platform, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { fetchClinicServices } from '../lib/services';
 
 export default function HelpDeskScreen({ onGoBack }) {
   const insets = useSafeAreaInsets();
-  const scheduleCards = [
-    {
-      day: 'Monday to Friday',
-      service: 'General Consultation',
-      description: 'All standard checkups and health programs.',
-      attendedBy: 'Municipal Doctor & Nurses',
-      icon: 'stethoscope',
-      iconColor: '#1e3a8a',
-      bgColor: '#eff6ff',
-      border: 'border-blue-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Dental Care',
-      description: 'Routine dental consultations and oral health support.',
-      attendedBy: 'Dental Nurse / Dentist',
-      icon: 'tooth-outline',
-      iconColor: '#0f766e',
-      bgColor: '#f0fdfa',
-      border: 'border-teal-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Child Nutrition',
-      description: 'Growth monitoring and nutrition guidance for children.',
-      attendedBy: 'Nutrition Officer',
-      icon: 'food-apple-outline',
-      iconColor: '#f59e0b',
-      bgColor: '#fffbeb',
-      border: 'border-amber-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Adult Immunization',
-      description: 'Vaccination support and adult immunization services.',
-      attendedBy: 'Health Worker & Nurse',
-      icon: 'shield-check-outline',
-      iconColor: '#2563eb',
-      bgColor: '#eff6ff',
-      border: 'border-blue-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Postpartum',
-      description: 'Maternal recovery, follow-up, and postnatal support.',
-      attendedBy: 'Midwife / Nurse',
-      icon: 'mother-heart',
-      iconColor: '#db2777',
-      bgColor: '#fdf2f8',
-      border: 'border-pink-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Child Immunization',
-      description: 'Vaccination visits and immunization tracking for children.',
-      attendedBy: 'Barangay Health Workers',
-      icon: 'baby-face-outline',
-      iconColor: '#0284c7',
-      bgColor: '#f0f9ff',
-      border: 'border-sky-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Firecracker Injury',
-      description: 'Emergency wound care and injury assessment support.',
-      attendedBy: 'Emergency Medical Team',
-      icon: 'alert-circle-outline',
-      iconColor: '#dc2626',
-      bgColor: '#fef2f2',
-      border: 'border-red-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Covid',
-      description: 'Monitoring, screening, and health checks for Covid concerns.',
-      attendedBy: 'Health Screening Team',
-      icon: 'virus-outline',
-      iconColor: '#10b981',
-      bgColor: '#ecfdf5',
-      border: 'border-emerald-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Prenatal',
-      description: 'Prenatal checkups, vitamins, and maternal health guidance.',
-      attendedBy: 'Barangay Midwife',
-      icon: 'mother-heart',
-      iconColor: '#db2777',
-      bgColor: '#fdf2f8',
-      border: 'border-pink-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Child Care',
-      description: 'Routine pediatric consultations and wellness checkups.',
-      attendedBy: 'Barangay Health Workers',
-      icon: 'baby-face-outline',
-      iconColor: '#0284c7',
-      bgColor: '#f0f9ff',
-      border: 'border-sky-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Injury',
-      description: 'Emergency assessment and treatment for acute injuries.',
-      attendedBy: 'Emergency Care Team',
-      icon: 'medical-bag',
-      iconColor: '#f97316',
-      bgColor: '#fff7ed',
-      border: 'border-orange-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Family Planning',
-      description: 'Counseling, reproductive health, and family planning support.',
-      attendedBy: 'Family Planning Nurse',
-      icon: 'family-tree',
-      iconColor: '#7c3aed',
-      bgColor: '#f5f3ff',
-      border: 'border-violet-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Tuberculosis',
-      description: 'TB screening, referrals, and follow-up health support.',
-      attendedBy: 'TB Nurse / Clinic Team',
-      icon: 'lungs',
-      iconColor: '#0891b2',
-      bgColor: '#ecfeff',
-      border: 'border-cyan-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Sick Children',
-      description: 'Consultations for pediatric illness and early care.',
-      attendedBy: 'Pediatric Nurse',
-      icon: 'heart-pulse',
-      iconColor: '#14b8a6',
-      bgColor: '#f0fdfa',
-      border: 'border-teal-50'
-    },
-    {
-      day: 'Monday to Friday',
-      service: 'Animal Bite',
-      description: 'Assessment and follow-up for animal bite incidents and rabies concerns.',
-      attendedBy: 'Clinic Nurse / Referral Team',
-      icon: 'paw-outline',
-      iconColor: '#a16207',
-      bgColor: '#fefce8',
-      border: 'border-yellow-50'
-    }
-  ];
+  const [services, setServices] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-  // Dynamically calculate status bar height for iOS & Android
-  const statusBarHeight = Platform.OS === 'android' 
-    ? (StatusBar.currentHeight || 0) 
+  const loadServices = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      setServices(await fetchClinicServices());
+    } catch (error) {
+      console.error('Unable to load clinic schedules from Supabase:', error);
+      setLoadError('Unable to load the medical schedule. Check your connection and try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadServices();
+  }, [loadServices]);
+
+  const statusBarHeight = Platform.OS === 'android'
+    ? (StatusBar.currentHeight || 0)
     : insets.top;
 
   return (
-    <View 
+    <View
       className="flex-1 bg-blue-50/50"
       style={{ paddingBottom: insets.bottom }}
     >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      
-      {/* Header with adjusted spacing below the status bar */}
-      <View 
+
+      <View
         className="bg-blue-900 pb-5 px-4 flex-row items-center shadow-md"
-        style={{ paddingTop: statusBarHeight + 12 }} 
+        style={{ paddingTop: statusBarHeight + 12 }}
       >
         <TouchableOpacity onPress={onGoBack} className="p-1">
           <MaterialCommunityIcons name="arrow-left" size={24} color="white" />
@@ -189,21 +58,63 @@ export default function HelpDeskScreen({ onGoBack }) {
           <Text className="text-blue-600 font-semibold mt-1 text-sm tracking-wide">Medical Schedule</Text>
         </View>
 
-        <View className="bg-white rounded-3xl shadow-sm border border-blue-100/50 overflow-hidden mb-8">
-          {scheduleCards.map((card, index) => (
-            <View key={`${card.service}-${index}`} className={`flex-row items-start p-5 ${index < scheduleCards.length - 1 ? `border-b ${card.border}` : ''}`}>
-              <View className="p-2.5 rounded-xl mr-4 mt-0.5" style={{ backgroundColor: card.bgColor }}>
-                <MaterialCommunityIcons name={card.icon} size={22} color={card.iconColor} />
-              </View>
-              <View className="flex-1">
-                <Text className="font-extrabold text-blue-950 text-base">{card.day}</Text>
-                <Text className="text-blue-800 font-semibold text-sm mt-0.5">{card.service}</Text>
-                <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">{card.description}</Text>
-                <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: {card.attendedBy}</Text>
-              </View>
-            </View>
-          ))}
-        </View>
+        {isLoading ? (
+          <View className="items-center rounded-3xl border border-blue-100 bg-white p-8">
+            <ActivityIndicator color="#1e3a8a" />
+            <Text className="mt-3 font-semibold text-blue-900">Loading schedule...</Text>
+          </View>
+        ) : loadError ? (
+          <View className="items-center rounded-3xl border border-red-100 bg-white p-6">
+            <Text className="text-center font-semibold text-red-700">{loadError}</Text>
+            <TouchableOpacity onPress={loadServices} className="mt-4 rounded-xl bg-blue-900 px-6 py-3">
+              <Text className="font-bold text-white">Try Again</Text>
+            </TouchableOpacity>
+          </View>
+        ) : services.length === 0 ? (
+          <View className="rounded-3xl border border-blue-100 bg-white p-6">
+            <Text className="text-center font-semibold text-blue-900">No active services are available.</Text>
+          </View>
+        ) : (
+          <View className="bg-white rounded-3xl shadow-sm border border-blue-100/50 overflow-hidden mb-8">
+            {services.map((service, index) => {
+              const todayOverride = service.dateOverrides?.[todayKey];
+              const startTime = todayOverride?.start_time?.slice(0, 5) || service.startTime;
+              const endTime = todayOverride?.end_time?.slice(0, 5) || service.endTime;
+
+              return (
+                <View
+                  key={service.id}
+                  className={`flex-row items-start p-5 ${index < services.length - 1 ? `border-b ${service.border || 'border-blue-50'}` : ''}`}
+                >
+                  <View
+                    className={`${service.bgColor || 'bg-blue-50'} p-2.5 rounded-xl mr-4 mt-0.5`}
+                  >
+                    <MaterialCommunityIcons
+                      name={service.icon || 'medical-bag'}
+                      size={22}
+                      color={service.color || '#1e3a8a'}
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-extrabold text-blue-950 text-base">
+                      {todayOverride?.is_closed ? 'Closed today' : service.schedule || 'Schedule not set'}
+                    </Text>
+                    <Text className="text-blue-800 font-semibold text-sm mt-0.5">{service.name}</Text>
+                    {service.description ? (
+                      <Text className="text-blue-600/70 text-xs mt-1 leading-relaxed">{service.description}</Text>
+                    ) : null}
+                    {startTime && endTime ? (
+                      <Text className="text-blue-700 font-semibold text-xs mt-2">
+                        Hours: {startTime} – {endTime}
+                      </Text>
+                    ) : null}
+                    <Text className="text-blue-900 font-bold text-xs mt-2.5">Attended by: {service.attendedBy}</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
     </View>
   );

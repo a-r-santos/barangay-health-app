@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { INITIAL_SERVICES } from '../components/mockServices.js';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchServicesWithSchedules } from '../lib/services.js';
 import { 
-  ArrowLeft, Edit, User, Calendar, Phone, ShieldAlert, Plus, ClipboardList, 
+  ArrowLeft, Edit, User, Calendar, Phone, Plus, ClipboardList,
   Loader2, X, Mail, MapPin, Briefcase, CreditCard, Heart, FileText, Clock, AlertCircle,
   ExternalLink, Search, Trash2
 } from 'lucide-react';
@@ -63,13 +63,6 @@ export default function PatientRecords({
     return age >= 0 ? age.toString() : '';
   };
 
-  const formatDateToReadable = (dateString) => {
-    if (!dateString) return '';
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return dateString;
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  };
-
   const formatDateToISO = (dateString) => {
     if (!dateString) return '';
     const date = new Date(dateString);
@@ -98,10 +91,64 @@ export default function PatientRecords({
 
   const [historyFormData, setHistoryFormData] = useState({
     date: '',
-    appointmentType: 'General Consultation',
+    appointmentType: '',
     findings: '',
     remarks: ''
   });
+  const [clinicServices, setClinicServices] = useState([]);
+  const [isLoadingClinicServices, setIsLoadingClinicServices] = useState(true);
+  const [clinicServicesError, setClinicServicesError] = useState('');
+
+  const loadClinicServices = useCallback(async () => {
+    try {
+      const loadedServices = await fetchServicesWithSchedules();
+      setClinicServices(loadedServices);
+      setHistoryFormData(prev => ({
+        ...prev,
+        appointmentType: loadedServices.some(service => service.title === prev.appointmentType)
+          ? prev.appointmentType
+          : loadedServices[0]?.title || ''
+      }));
+    } catch (error) {
+      console.error('Unable to load clinic service options from Supabase:', error);
+      setClinicServicesError('Unable to load service options. Check your connection and try again.');
+    } finally {
+      setIsLoadingClinicServices(false);
+    }
+  }, [setHistoryFormData]);
+
+  useEffect(() => {
+    let isMounted = true;
+    fetchServicesWithSchedules()
+      .then(loadedServices => {
+        if (!isMounted) return;
+        setClinicServices(loadedServices);
+        setHistoryFormData(prev => ({
+          ...prev,
+          appointmentType: loadedServices.some(service => service.title === prev.appointmentType)
+            ? prev.appointmentType
+            : loadedServices[0]?.title || ''
+        }));
+      })
+      .catch(error => {
+        if (!isMounted) return;
+        console.error('Unable to load clinic service options from Supabase:', error);
+        setClinicServicesError('Unable to load service options. Check your connection and try again.');
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingClinicServices(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const retryLoadClinicServices = () => {
+    setIsLoadingClinicServices(true);
+    setClinicServicesError('');
+    loadClinicServices();
+  };
 
   const [conditionFormData, setConditionFormData] = useState({
     condition: '',
@@ -150,45 +197,43 @@ export default function PatientRecords({
     setIsEditing(true);
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      try {
-        const readableDob = formatDateToReadable(editFormData.dob);
-        const updatedPatient = {
-          ...patient,
-          name: editFormData.name.trim(),
-          dob: readableDob || patient.dob,
-          age: parseInt(editFormData.age, 10) || 0,
-          gender: editFormData.gender,
-          contact: editFormData.contact,
-          email: editFormData.email,
-          civilStatus: editFormData.civilStatus,
-          address: editFormData.address,
-          occupation: editFormData.occupation,
-          philHealthNo: editFormData.philHealthNo,
-          demographics: {
-            ...patient.demographics,
-            height: editFormData.height,
-            weight: editFormData.weight,
-            bloodType: editFormData.bloodType,
-            allergies: editFormData.allergies,
-            contactPerson: editFormData.contactPerson,
-            emergencyContact: editFormData.emergencyContact
-          }
-        };
-
-        onUpdatePatient(updatedPatient);
-        setIsEditing(false);
-        triggerToast('create', `The profile of ${updatedPatient.name} has been successfully updated.`);
-      } catch (err) {
-        triggerToast('error', 'Could not save modifications to registry.');
-      } finally {
-        setIsSubmitting(false);
+    const updatedPatient = {
+      ...patient,
+      name: editFormData.name.trim(),
+      dob: editFormData.dob,
+      age: parseInt(editFormData.age, 10) || 0,
+      gender: editFormData.gender,
+      contact: editFormData.contact,
+      email: editFormData.email,
+      civilStatus: editFormData.civilStatus,
+      address: editFormData.address,
+      occupation: editFormData.occupation,
+      philHealthNo: editFormData.philHealthNo,
+      demographics: {
+        ...patient.demographics,
+        height: editFormData.height,
+        weight: editFormData.weight,
+        bloodType: editFormData.bloodType,
+        allergies: editFormData.allergies,
+        contactPerson: editFormData.contactPerson,
+        emergencyContact: editFormData.emergencyContact
       }
-    }, 800);
+    };
+
+    try {
+      await onUpdatePatient(updatedPatient);
+      setIsEditing(false);
+      triggerToast('create', `The profile of ${updatedPatient.name} has been successfully updated.`);
+    } catch (error) {
+      console.error('Unable to update patient record:', error);
+      triggerToast('error', error.message || 'Could not save modifications to registry.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleStartConditionEdit = () => {
@@ -199,56 +244,54 @@ export default function PatientRecords({
     setIsConditionEditing(true);
   };
 
-  const handleSaveConditionEdit = (e) => {
+  const handleSaveConditionEdit = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      try {
-        const updatedPatient = {
-          ...patient,
-          currentCondition: {
-            ...patient.currentCondition,
-            condition: conditionFormData.condition.trim(),
-            notes: conditionFormData.notes.trim()
-          }
-        };
-
-        onUpdatePatient(updatedPatient);
-        setIsConditionEditing(false);
-        triggerToast('create', 'Current condition information has been updated.');
-      } catch (err) {
-        triggerToast('error', 'Could not save current condition update.');
-      } finally {
-        setIsSubmitting(false);
+    const updatedPatient = {
+      ...patient,
+      currentCondition: {
+        ...patient.currentCondition,
+        condition: conditionFormData.condition.trim(),
+        notes: conditionFormData.notes.trim()
       }
-    }, 800);
+    };
+
+    try {
+      await onUpdatePatient(updatedPatient);
+      setIsConditionEditing(false);
+      triggerToast('create', 'Current condition information has been updated.');
+    } catch (error) {
+      console.error('Unable to update patient condition:', error);
+      triggerToast('error', error.message || 'Could not save current condition update.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleAddHistory = (e) => {
+  const handleAddHistory = async (e) => {
     e.preventDefault();
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      try {
-        const newRecord = {
-          id: `REC-${Date.now()}`,
-          date: historyFormData.date,
-          appointmentType: historyFormData.appointmentType,
-          findings: historyFormData.findings.trim(),
-          remarks: historyFormData.remarks.trim() || 'Routine Consultation'
-        };
+    const newRecord = {
+      id: `REC-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
+      date: historyFormData.date,
+      appointmentType: historyFormData.appointmentType,
+      findings: historyFormData.findings.trim(),
+      remarks: historyFormData.remarks.trim()
+    };
 
-        onAddHistoryRecord(patient.id, newRecord);
-        setIsHistoryModalOpen(false);
-        setHistoryFormData({ date: '', appointmentType: 'General Consultation', findings: '', remarks: '' });
-        triggerToast('create', 'Checkup diagnostics entry successfully added to records.');
-      } catch (err) {
-        triggerToast('error', 'Failed to save medical history record.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    }, 800);
+    try {
+      await onAddHistoryRecord(patient.id, newRecord);
+      setIsHistoryModalOpen(false);
+      setHistoryFormData({ date: '', appointmentType: clinicServices[0]?.title || '', findings: '', remarks: '' });
+      triggerToast('create', 'Checkup diagnostics entry successfully added to records.');
+    } catch (error) {
+      console.error('Unable to add patient history:', error);
+      triggerToast('error', error.message || 'Failed to save medical history record.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDeleteHistory = (recordId, recordDate) => {
@@ -256,16 +299,13 @@ export default function PatientRecords({
     if (!confirmed) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      try {
-        onDeleteHistoryRecord(patient.id, recordId);
-        triggerToast('delete', `Visit record for ${recordDate} was successfully removed.`);
-      } catch (err) {
-        triggerToast('error', 'Failed to remove medical history record.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    }, 600);
+    onDeleteHistoryRecord(patient.id, recordId)
+      .then(() => triggerToast('delete', `Visit record for ${recordDate} was successfully removed.`))
+      .catch(error => {
+        console.error('Unable to delete patient history:', error);
+        triggerToast('error', error.message || 'Failed to remove medical history record.');
+      })
+      .finally(() => setIsSubmitting(false));
   };
 
   const getStatusBadge = (status) => {
@@ -941,14 +981,28 @@ export default function PatientRecords({
                 <label className="block font-semibold text-slate-700 mb-1">Clinic / Service</label>
                 <select
                   name="appointmentType"
+                  required
                   value={historyFormData.appointmentType}
                   onChange={(e) => setHistoryFormData(prev => ({ ...prev, appointmentType: e.target.value }))}
+                  disabled={isLoadingClinicServices || clinicServices.length === 0}
                   className="w-full border border-slate-200 px-3 py-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-medium text-slate-800"
                 >
-                  {INITIAL_SERVICES.map(service => (
+                  {isLoadingClinicServices ? <option value="">Loading services...</option> : null}
+                  {clinicServices.map(service => (
                     <option key={service.id} value={service.title}>{service.title}</option>
                   ))}
                 </select>
+                {clinicServicesError ? (
+                  <div className="mt-2 flex items-center justify-between gap-2 text-red-600">
+                    <p role="alert" className="text-[11px]">{clinicServicesError}</p>
+                    <button type="button" onClick={retryLoadClinicServices} className="shrink-0 font-bold underline">
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+                {!isLoadingClinicServices && !clinicServicesError && clinicServices.length === 0 ? (
+                  <p role="status" className="mt-2 text-[11px] text-slate-500">No active services are available.</p>
+                ) : null}
               </div>
 
               <div>

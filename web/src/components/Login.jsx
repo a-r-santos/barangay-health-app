@@ -1,11 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import logoWithText from '../../../assets/logo-with-text.png';
 import { Lock, User, ShieldAlert, Loader2, CheckCircle2, X } from 'lucide-react';
-
-const ADMIN_CREDENTIALS = {
-  username: 'admin',
-  password: 'adminpassword123'
-};
+import { signInStaff } from '../lib/auth.js';
 
 export default function Login({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -24,31 +20,23 @@ export default function Login({ onLoginSuccess }) {
     }, 4500);
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setIsLoggingIn(true);
     setToast({ show: false, type: '', message: '' }); // Clear existing alert
 
-    // Simulate standard server authentication lag (1.5 seconds)
-    setTimeout(() => {
-      if (
-        username.trim() === ADMIN_CREDENTIALS.username && 
-        password === ADMIN_CREDENTIALS.password
-      ) {
-        // Trigger GREEN success notification
-        triggerToast('success', 'Authentication verified. Initializing secure systems dashboard...');
-        
-        // Give the administrator a moment to see the green banner before redirecting
-        setTimeout(() => {
-          onLoginSuccess();
-          setIsLoggingIn(false);
-        }, 1500);
-      } else {
-        // Trigger RED failure notification
-        triggerToast('error', 'Access Denied: Invalid username or security PIN. Please try again.');
+    try {
+      await signInStaff(username, password);
+      triggerToast('success', 'Authentication verified. Initializing secure systems dashboard...');
+      setTimeout(() => {
+        onLoginSuccess();
         setIsLoggingIn(false);
-      }
-    }, 1500);
+      }, 1200);
+    } catch (error) {
+      console.error('Staff sign-in failed:', error);
+      triggerToast('error', error.message || 'Access denied. Check your username and password.');
+      setIsLoggingIn(false);
+    }
   };
 
   // Dynamic style matching for success vs error banners
@@ -168,12 +156,6 @@ export default function Login({ onLoginSuccess }) {
               </button>
             </div>
           </form>
-
-          <div className="mt-8 pt-6 border-t border-slate-100 text-center">
-            <span className="inline-block bg-blue-50 text-blue-900/70 text-[10px] font-extrabold px-3 py-1.5 rounded-full border border-blue-100">
-              Demo Credentials: admin / adminpassword123
-            </span>
-          </div>
 
         </div>
       </div>

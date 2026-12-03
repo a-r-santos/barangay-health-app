@@ -1,23 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useCallback, useState, useRef, useEffect } from 'react';
 import { Edit3, Check, Calendar as CalendarIcon, Clock, Layers, ChevronLeft, ChevronRight, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
-
-const CONSULTATION_SERVICES = [
-  { id: 'general', title: 'General Consultation', shift: 'General Consultation', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 25 },
-  { id: 'dental-care', title: 'Dental Care', shift: 'Dental Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'child-nutrition', title: 'Child Nutrition', shift: 'Nutrition Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'adult-immunization', title: 'Adult Immunization', shift: 'Immunization Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'postpartum', title: 'Postpartum', shift: 'Maternal Care', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'child-immunization', title: 'Child Immunization', shift: 'Immunization Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'firecracker-injury', title: 'Firecracker Injury', shift: 'Emergency Care', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 15 },
-  { id: 'covid', title: 'Covid', shift: 'Health Screening', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'prenatal', title: 'Prenatal', shift: 'Maternal Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'child-care', title: 'Child Care', shift: 'Child Health Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'injury', title: 'Injury', shift: 'Emergency Care', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 15 },
-  { id: 'family-planning', title: 'Family Planning', shift: 'Reproductive Health', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'tuberculosis', title: 'Tuberculosis', shift: 'Infection Control', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 15 },
-  { id: 'sick-children', title: 'Sick Children', shift: 'Pediatric Care', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 20 },
-  { id: 'animal-bite', title: 'Animal Bite', shift: 'Emergency Service', allowedDays: [1, 2, 3, 4, 5], dateSlots: {}, defaultCapacity: 15 }
-].map(service => ({ ...service, startTime: '08:00', endTime: '17:00', dateHours: {} }));
+import {
+  fetchServiceReservationCounts,
+  fetchServicesWithSchedules,
+  saveServiceScheduleOverride,
+  updateServiceAllowedDays,
+} from '../lib/services.js';
+import { supabase } from '../lib/supabase.js';
 
 const WEEKDAYS = [
   { label: 'Su', index: 0, fullName: 'Sunday' },
@@ -44,6 +33,17 @@ const formatDateLocal = (date) => {
 const parseDateLocal = (str) => {
   const [year, month, day] = str.split('-').map(Number);
   return new Date(year, month - 1, day);
+};
+
+const findNearestValidDate = (startDateStr, allowedDays) => {
+  if (allowedDays.length === 0) return startDateStr;
+
+  const current = parseDateLocal(startDateStr);
+  for (let i = 0; i < 365; i++) {
+    if (allowedDays.includes(current.getDay())) return formatDateLocal(current);
+    current.setDate(current.getDate() + 1);
+  }
+  return startDateStr;
 };
 
 const parseTimeParts = (value) => {
@@ -291,13 +291,19 @@ function CustomDatePicker({ value, minDateStr, allowedDays, onChange }) {
 
 /* MAIN CLINIC SCHEDULES PAGE */
 export default function SchedulesPage() {
-  const [services, setServices] = useState(CONSULTATION_SERVICES);
+  const [services, setServices] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [editingSlotServiceId, setEditingSlotServiceId] = useState(null);
   const [pendingSlots, setPendingSlots] = useState({});
   const [savingSlotsServiceId, setSavingSlotsServiceId] = useState(null);
   const [pendingHours, setPendingHours] = useState({});
   const [hoursSaveStatus, setHoursSaveStatus] = useState({});
+  const [updatingDaysServiceId, setUpdatingDaysServiceId] = useState(null);
   const [saveToast, setSaveToast] = useState({ show: false, type: '', message: '' });
+  const [reservationCounts, setReservationCounts] = useState({});
+  const [reservationLoadError, setReservationLoadError] = useState('');
+  const [reservationRefresh, setReservationRefresh] = useState(0);
 
   const showSaveToast = (type, message) => {
     setSaveToast({ show: true, type, message });
@@ -309,37 +315,135 @@ export default function SchedulesPage() {
     return formatDateLocal(today);
   };
 
-  const getWeekdayIndex = (dateString) => {
-    return parseDateLocal(dateString).getDay();
-  };
+  const [selectedDates, setSelectedDates] = useState({});
 
-  const findNearestValidDate = (startDateStr, allowedDays) => {
-    if (allowedDays.length === 0) return startDateStr;
-    
-    let current = parseDateLocal(startDateStr);
-    for (let i = 0; i < 365; i++) {
-      const currentStr = formatDateLocal(current);
-      const dayIndex = getWeekdayIndex(currentStr);
-      
-      if (allowedDays.includes(dayIndex)) {
-        return currentStr;
-      }
-      current.setDate(current.getDate() + 1);
+  const loadServices = useCallback(async () => {
+    try {
+      const loadedServices = await fetchServicesWithSchedules();
+      setServices(loadedServices);
+      const today = new Date();
+      setSelectedDates(previous => Object.fromEntries(loadedServices.map(service => {
+        const selectedDate = previous[service.id];
+        const dateIsStillAllowed = selectedDate
+          && service.allowedDays.includes(parseDateLocal(selectedDate).getDay());
+        return [
+          service.id,
+          dateIsStillAllowed
+            ? selectedDate
+            : findNearestValidDate(formatDateLocal(today), service.allowedDays),
+        ];
+      })));
+    } catch (error) {
+      console.error('Unable to load clinic schedules from Supabase:', error);
+      setLoadError('Unable to load schedules. Check your connection and try again.');
+    } finally {
+      setIsLoading(false);
     }
-    return startDateStr;
-  };
+  }, []);
 
-  const [selectedDates, setSelectedDates] = useState(() => {
-    const initialDates = {};
-    CONSULTATION_SERVICES.forEach(s => {
-      initialDates[s.id] = findNearestValidDate(getTodayString(), s.allowedDays);
-    });
-    return initialDates;
-  });
+  useEffect(() => {
+    let isMounted = true;
+    const today = formatDateLocal(new Date());
+
+    fetchServicesWithSchedules()
+      .then(loadedServices => {
+        if (!isMounted) return;
+        setServices(loadedServices);
+        setSelectedDates(Object.fromEntries(
+          loadedServices.map(service => [
+            service.id,
+            findNearestValidDate(today, service.allowedDays)
+          ])
+        ));
+      })
+      .catch(error => {
+        if (!isMounted) return;
+        console.error('Unable to load clinic schedules from Supabase:', error);
+        setLoadError('Unable to load schedules. Check your connection and try again.');
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (services.length === 0) return undefined;
+    let isMounted = true;
+    const refreshReservationCounts = async () => {
+      const serviceDates = services
+        .map(service => ({ serviceId: service.id, date: selectedDates[service.id] }))
+        .filter(({ date }) => Boolean(date));
+
+      try {
+        const counts = await fetchServiceReservationCounts(serviceDates);
+        if (isMounted) {
+          setReservationCounts(counts);
+          setReservationLoadError('');
+        }
+      } catch (error) {
+        console.error('Unable to load appointment reservations for clinic schedules:', error);
+        if (isMounted) setReservationLoadError('Unable to refresh remaining slot counts.');
+      }
+    };
+
+    refreshReservationCounts();
+    const intervalId = window.setInterval(refreshReservationCounts, 15000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [services, selectedDates, reservationRefresh]);
+
+  useEffect(() => {
+    let refreshTimeout;
+    const channel = supabase
+      .channel('staff-clinic-schedules')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, () => {
+        setReservationRefresh(value => value + 1);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => {
+        window.clearTimeout(refreshTimeout);
+        refreshTimeout = window.setTimeout(() => {
+          loadServices();
+          setReservationRefresh(value => value + 1);
+        }, 150);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_schedule_overrides' }, () => {
+        window.clearTimeout(refreshTimeout);
+        refreshTimeout = window.setTimeout(() => {
+          loadServices();
+          setReservationRefresh(value => value + 1);
+        }, 150);
+      })
+      .subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error(`Clinic schedule realtime subscription failed: ${status}`);
+        }
+      });
+
+    return () => {
+      window.clearTimeout(refreshTimeout);
+      supabase.removeChannel(channel);
+    };
+  }, [loadServices]);
+
+  const retryLoadServices = () => {
+    setIsLoading(true);
+    setLoadError('');
+    loadServices();
+  };
 
   const handleDateChange = (serviceId, dateValue) => {
     setSelectedDates(prev => ({ ...prev, [serviceId]: dateValue }));
     setEditingSlotServiceId(current => current === serviceId ? null : current);
+  };
+
+  const getWeekdayIndex = (dateString) => {
+    return parseDateLocal(dateString).getDay();
   };
 
   const handleHoursChange = (serviceId, field, value) => {
@@ -369,7 +473,7 @@ export default function SchedulesPage() {
     }));
   };
 
-  const handleSaveHours = (serviceId) => {
+  const handleSaveHours = async (serviceId) => {
     const targetDate = selectedDates[serviceId];
     const hours = pendingHours[serviceId]?.[targetDate];
     const service = services.find(item => item.id === serviceId);
@@ -396,7 +500,13 @@ export default function SchedulesPage() {
       [serviceId]: { ...prev[serviceId], [targetDate]: 'saving' }
     }));
     showSaveToast('saving', `Saving consultation hours for ${service.title} on ${targetDate}...`);
-    setTimeout(() => {
+    try {
+      await saveServiceScheduleOverride(serviceId, targetDate, {
+        start_time: hours.startTime,
+        end_time: hours.endTime,
+        capacity: service.dateSlots[targetDate] ?? null,
+        is_closed: service.dateClosures[targetDate] || false,
+      });
       setServices(prev => prev.map(item => (
         item.id === serviceId
           ? { ...item, dateHours: { ...item.dateHours, [targetDate]: hours } }
@@ -413,32 +523,48 @@ export default function SchedulesPage() {
         [serviceId]: { ...prev[serviceId], [targetDate]: 'saved' }
       }));
       showSaveToast('success', `${service.title} consultation hours for ${targetDate} saved successfully.`);
-    }, 700);
+    } catch (error) {
+      console.error('Unable to save schedule hours:', error);
+      setHoursSaveStatus(prev => ({
+        ...prev,
+        [serviceId]: { ...prev[serviceId], [targetDate]: 'error' }
+      }));
+      showSaveToast('error', error.message || 'Unable to save consultation hours.');
+    }
   };
 
-  const handleDayToggle = (serviceId, dayIndex) => {
-    setServices(prev => prev.map(s => {
-      if (s.id === serviceId) {
-        const isAlreadyAllowed = s.allowedDays.includes(dayIndex);
-        let nextAllowedDays = isAlreadyAllowed
-          ? s.allowedDays.filter(d => d !== dayIndex)
-          : [...s.allowedDays, dayIndex].sort((a, b) => a - b);
-        
-        if (nextAllowedDays.length === 0) {
-          nextAllowedDays = [dayIndex];
-        }
+  const handleDayToggle = async (serviceId, dayIndex) => {
+    const service = services.find(item => item.id === serviceId);
+    if (!service || updatingDaysServiceId) return;
+    const isAlreadyAllowed = service.allowedDays.includes(dayIndex);
+    const nextAllowedDays = isAlreadyAllowed
+      ? service.allowedDays.filter(day => day !== dayIndex)
+      : [...service.allowedDays, dayIndex].sort((a, b) => a - b);
+    if (nextAllowedDays.length === 0) {
+      showSaveToast('error', 'A service must have at least one operating day.');
+      return;
+    }
 
-        const currentTargetDate = selectedDates[serviceId];
-        const currentDayIndex = getWeekdayIndex(currentTargetDate);
-        if (!nextAllowedDays.includes(currentDayIndex)) {
-          const newValidDate = findNearestValidDate(currentTargetDate, nextAllowedDays);
-          setSelectedDates(prev => ({ ...prev, [serviceId]: newValidDate }));
-        }
-        
-        return { ...s, allowedDays: nextAllowedDays };
+    setUpdatingDaysServiceId(serviceId);
+    try {
+      await updateServiceAllowedDays(serviceId, nextAllowedDays);
+      setServices(prev => prev.map(item => (
+        item.id === serviceId ? { ...item, allowedDays: nextAllowedDays } : item
+      )));
+      const currentTargetDate = selectedDates[serviceId];
+      if (!nextAllowedDays.includes(getWeekdayIndex(currentTargetDate))) {
+        setSelectedDates(prev => ({
+          ...prev,
+          [serviceId]: findNearestValidDate(currentTargetDate, nextAllowedDays)
+        }));
       }
-      return s;
-    }));
+      showSaveToast('success', `${service.title} operating days updated.`);
+    } catch (error) {
+      console.error('Unable to update service operating days:', error);
+      showSaveToast('error', error.message || 'Unable to update operating days.');
+    } finally {
+      setUpdatingDaysServiceId(null);
+    }
   };
 
   const handleStartEditingSlots = (serviceId) => {
@@ -470,7 +596,7 @@ export default function SchedulesPage() {
     }));
   };
 
-  const handleSaveSlots = (serviceId) => {
+  const handleSaveSlots = async (serviceId) => {
     const targetDate = selectedDates[serviceId];
     const value = pendingSlots[serviceId]?.[targetDate];
     const nextCapacity = Number.parseInt(value, 10);
@@ -483,7 +609,13 @@ export default function SchedulesPage() {
 
     setSavingSlotsServiceId(serviceId);
     showSaveToast('saving', `Saving slot capacity for ${service.title} on ${targetDate}...`);
-    setTimeout(() => {
+    try {
+      await saveServiceScheduleOverride(serviceId, targetDate, {
+        capacity: nextCapacity,
+        start_time: service.dateHours[targetDate]?.startTime || service.startTime || null,
+        end_time: service.dateHours[targetDate]?.endTime || service.endTime || null,
+        is_closed: service.dateClosures[targetDate] || false,
+      });
       setServices(prev => prev.map(item => (
         item.id === serviceId
           ? { ...item, dateSlots: { ...item.dateSlots, [targetDate]: nextCapacity } }
@@ -497,7 +629,11 @@ export default function SchedulesPage() {
       setEditingSlotServiceId(null);
       setSavingSlotsServiceId(null);
       showSaveToast('success', `${service.title} slot capacity for ${targetDate} saved successfully.`);
-    }, 700);
+    } catch (error) {
+      console.error('Unable to save service capacity:', error);
+      setSavingSlotsServiceId(null);
+      showSaveToast('error', error.message || 'Unable to save slot capacity.');
+    }
   };
 
   return (
@@ -530,15 +666,26 @@ export default function SchedulesPage() {
       <div className="p-6 border-b border-blue-50 bg-blue-50/20 flex justify-between items-center">
         <div>
           <h3 className="text-base font-black text-blue-950">Active Clinic Schedules</h3>
-          <p className="text-xs text-blue-600/80 font-medium mt-0.5">Configure operational days and assign dynamic daily patient booking slot caps</p>
+          <p className="text-xs text-blue-600/80 font-medium mt-0.5">View public operating days, hours, and daily capacities</p>
         </div>
         <span className="text-xs font-black text-blue-900 bg-blue-50 border border-blue-100 px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
-          <Layers size={12} /> Live Scheduling Setup
+          <Layers size={12} /> Supabase Schedules
         </span>
       </div>
 
       <div className="p-6 divide-y divide-blue-50">
-        {services.map(service => {
+        {isLoading ? (
+          <p className="py-8 text-center text-sm font-semibold text-blue-800">Loading schedules...</p>
+        ) : loadError ? (
+          <div className="py-8 text-center">
+            <p role="alert" className="text-sm font-semibold text-red-700">{loadError}</p>
+            <button type="button" onClick={retryLoadServices} className="mt-3 rounded-lg bg-blue-900 px-4 py-2 text-sm font-bold text-white">
+              Try Again
+            </button>
+          </div>
+        ) : services.length === 0 ? (
+          <p className="py-8 text-center text-sm font-semibold text-blue-800">No active clinic services are available.</p>
+        ) : services.map(service => {
           const currentTargetDate = selectedDates[service.id];
           const savedHours = service.dateHours[currentTargetDate] || {
             startTime: service.startTime,
@@ -551,6 +698,12 @@ export default function SchedulesPage() {
           const savedSlots = service.dateSlots[currentTargetDate] !== undefined 
             ? service.dateSlots[currentTargetDate]
             : service.defaultCapacity;
+          const reservedSlots = reservationCounts[`${service.id}:${currentTargetDate}`] || 0;
+          const slotCapacity = Number(savedSlots);
+          const remainingSlots = Number.isFinite(slotCapacity)
+            ? Math.max(slotCapacity - reservedSlots, 0)
+            : null;
+          const isClosed = service.dateClosures[currentTargetDate] === true;
           const isEditingSlots = editingSlotServiceId === service.id;
           const displaySlots = isEditingSlots
             ? pendingSlots[service.id]?.[currentTargetDate] ?? String(savedSlots)
@@ -569,7 +722,11 @@ export default function SchedulesPage() {
                 <div>
                   <h4 className="font-bold text-sm text-blue-950">{service.title}</h4>
                   <p className="text-xs text-blue-600 font-semibold mt-0.5">
-                    Shift hours on {currentTargetDate}: {formatTimeLabel(savedHours.startTime)} - {formatTimeLabel(savedHours.endTime)}
+                    {isClosed
+                      ? `Closed on ${currentTargetDate}`
+                      : savedHours.startTime && savedHours.endTime
+                        ? `Hours on ${currentTargetDate}: ${formatTimeLabel(savedHours.startTime)} - ${formatTimeLabel(savedHours.endTime)}`
+                        : `Hours not set for ${currentTargetDate}`}
                   </p>
                 </div>
 
@@ -590,6 +747,7 @@ export default function SchedulesPage() {
                           key={day.index}
                           type="button"
                           onClick={() => handleDayToggle(service.id, day.index)}
+                          disabled={updatingDaysServiceId === service.id}
                           className={`w-8 h-8 rounded-xl text-xs font-bold transition flex items-center justify-center border cursor-pointer select-none ${
                             isActive 
                               ? 'bg-blue-900 border-blue-950 text-white shadow-sm' 
@@ -660,7 +818,7 @@ export default function SchedulesPage() {
 
                 <div className="flex flex-col items-center min-w-[150px]">
                   <span className="mb-1.5 flex min-h-[14px] items-center justify-center text-center text-[10px] font-black tracking-widest text-blue-600 uppercase">
-                    Slots on {currentTargetDate === getTodayString() ? 'Today' : currentTargetDate}
+                    {isEditingSlots ? 'Daily slot capacity' : `Slots remaining on ${currentTargetDate === getTodayString() ? 'Today' : currentTargetDate}`}
                   </span>
                   <div className="flex items-center gap-2 w-full justify-center">
                     {isEditingSlots ? (
@@ -671,17 +829,18 @@ export default function SchedulesPage() {
                         autoFocus
                         value={displaySlots}
                         onChange={(e) => handleSlotsInputChange(service.id, e.target.value)}
+                        disabled={savingSlotsServiceId === service.id}
                         className="w-14 h-9 rounded-lg border border-blue-200 bg-white px-2 text-center text-sm font-black text-blue-950 shadow-sm outline-none ring-0 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       />
                     ) : (
-                      <span className="w-14 h-9 rounded-lg border border-blue-200 bg-blue-50/50 px-2 flex items-center justify-center text-sm font-black text-blue-950 shadow-sm">
-                        {displaySlots === '' ? '—' : displaySlots}
+                      <span className="min-w-14 h-9 rounded-lg border border-blue-200 bg-blue-50/50 px-2 flex items-center justify-center text-sm font-black text-blue-950 shadow-sm" aria-label={remainingSlots === null ? 'Slot capacity is not set' : `${remainingSlots} slots remaining out of ${savedSlots}`}>
+                        {reservationLoadError || remainingSlots === null ? '—' : `${remainingSlots} / ${savedSlots}`}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={() => isEditingSlots ? handleSaveSlots(service.id) : handleStartEditingSlots(service.id)}
-                      disabled={savingSlotsServiceId === service.id || (isEditingSlots && (displaySlots === '' || !Number.isInteger(Number(displaySlots)) || Number(displaySlots) < 0))}
+                      disabled={savingSlotsServiceId === service.id}
                       aria-label={isEditingSlots ? `Save slot capacity for ${service.title}` : `Edit slot capacity for ${service.title}`}
                       title={isEditingSlots ? 'Save slot capacity' : 'Edit slot capacity'}
                       className={`p-1.5 rounded-lg border shadow-sm active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${isEditingSlots ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
@@ -691,6 +850,11 @@ export default function SchedulesPage() {
                         : isEditingSlots ? <Check size={13} /> : <Edit3 size={13} />}
                     </button>
                   </div>
+                  {reservationLoadError && (
+                    <span role="alert" className="mt-1 text-[10px] font-semibold text-red-600">
+                      {reservationLoadError}
+                    </span>
+                  )}
                 </div>
 
               </div>
